@@ -22,7 +22,7 @@
 
   function resetStep(state, opening, step) {
     const result = { ...state };
-    const keys = step === "all" ? [...Object.values(STEP_KEYS).flat(), "title"] : STEP_KEYS[step];
+    const keys = step === "all" ? [...Object.values(STEP_KEYS).flat(), "title", "imgMode", "condTitle", "imgItem", "imgTitles"] : STEP_KEYS[step];
     for (const key of keys) {
       if (Object.prototype.hasOwnProperty.call(opening, key)) result[key] = structuredClone(opening[key]);
       else delete result[key];
@@ -395,12 +395,23 @@
     return { checked: total > 0 && offCount === 0, indeterminate: offCount > 0 && offCount < total };
   }
 
+  function condOnlyTitle(name, milesList, towns) {
+    const miles = [...new Set(milesList.filter(m => m > 0))];
+    const buffer = miles.length === 1 ? ` with a ${miles[0]}-mile buffer` :
+      miles.length > 1 ? ` with ${miles.slice(0, -1).join("-, ")}- and ${miles[miles.length - 1]}-mile buffers` : "";
+    return `${name}${buffer}, ${towns.join(" and ") || "Massachusetts"}`;
+  }
+
+  function condOnlySource() {
+    return "U.S. Census Bureau TIGER/Line 2023 tracts";
+  }
+
   function sourceLine(parts) {
     const normalized = parts.map(part => (part || "").trim().replace(/\.$/, "").trim()).filter(Boolean);
     return "Sources: " + [...new Set(normalized)].join("; ") + ".";
   }
 
-  const api = { sourceLine, selectAllState, bufferMilesFor, routeTowns, townsPhrase, teamGroupShown, normalizeTeamLayers, TEAM_BUF_ORDER, BUF_PAIR_COLORS, STORE_TYPES, bufferPairColors, toggleBuffer, migrateTeamState, clipToTowns, mergedBuffer, polygonPieces, overlapOf, landShare, sharePercent, shareCell, tractShares, greenShare, cityGreen, estimateInside, slicePaths, listNames, storePlacesFor, placeTypes, fitProjection, pathFor, STEP_KEYS, resetStep, NO_CONDITION, RAMPS, METHODS, rampColors, breaks, classOf, paddedBbox, townsInBbox, filterRoutes, clipToBbox,
+  const api = { condOnlyTitle, condOnlySource, sourceLine, selectAllState, bufferMilesFor, routeTowns, townsPhrase, teamGroupShown, normalizeTeamLayers, TEAM_BUF_ORDER, BUF_PAIR_COLORS, STORE_TYPES, bufferPairColors, toggleBuffer, migrateTeamState, clipToTowns, mergedBuffer, polygonPieces, overlapOf, landShare, sharePercent, shareCell, tractShares, greenShare, cityGreen, estimateInside, slicePaths, listNames, storePlacesFor, placeTypes, fitProjection, pathFor, STEP_KEYS, resetStep, NO_CONDITION, RAMPS, METHODS, rampColors, breaks, classOf, paddedBbox, townsInBbox, filterRoutes, clipToBbox,
     pointsInBbox, pointsInTracts, nearestEdge, storeRows, filterOpenSpace, bufferEach, touchedTracts, countByTown, touchingGroup, acsRange, encodeState, decodeState };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ExplorerCore = api;
