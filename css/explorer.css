@@ -69,7 +69,8 @@ details[open] > summary { color: var(--accent); }
 .ctl label, .lbl { display: grid; gap: 3px; color: var(--muted); font-size: .8rem; }
 .ctl label.check { display: flex; gap: 7px; align-items: flex-start; color: var(--fg); }
 fieldset.imgmode { border: 1.5px solid #12302d; border-radius: 8px; padding: 10px 12px; margin: 10px 0; background: #f3f8f6; }
-fieldset.imgmode legend { font-weight: bold; padding: 0 4px; }
+fieldset.olbox { min-width: 0; border: 1px solid #c9d3d0; border-radius: 8px; padding: 10px 12px; margin: 10px 0; background: #fff; }
+fieldset.imgmode legend, fieldset.olbox legend { font-weight: bold; padding: 0 4px; }
 select, input[type="text"], input[type="number"], textarea { font: inherit; font-size: .86rem; color: var(--fg); background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; min-width: 0; }
 select[multiple] { padding: 2px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -118,6 +119,7 @@ select[multiple] { padding: 2px; }
 .xlegend .lt { font-weight: 700; font-size: .78rem; margin-bottom: 2px; }
 .xlegend .lsrc { color: var(--muted); margin-top: 3px; }
 .sw { display: inline-block; width: 16px; height: 11px; margin-right: 6px; vertical-align: -1px; border: 1px solid #cfd4d2; }
+.sw.ol { box-sizing: border-box; width: 26px; height: 18px; border: 3px solid; background: #fff; }
 .sw.ln { border: 2.5px solid; background: #fff; }
 .sw.rd { border: 0; border-top: 3px solid #2b2b2b; height: 0; vertical-align: 3px; }
 .sw.pk { background: #7cb87f; border-color: #2f7d32; }

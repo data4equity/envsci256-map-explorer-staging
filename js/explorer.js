@@ -45,6 +45,8 @@
   const selectAllBox = (key, text, offCount, total) => `<label class="selall"><input type="checkbox" data-k="${key}" ${C.selectAllState(offCount, total).checked ? "checked" : ""}><span>${text}</span></label>`;
   const el = (tag, attrs = {}, html = "") => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.innerHTML = html; return e; };
 
+  const optionGroup = (heading, options) => `<optgroup label="${esc(heading)}">${options}</optgroup>`;
+
   /** Property holding a measure's value / 95% range (PLACES columns end in _CrudePrev / _Crude95CI). */
   // Term Project layers read from a question's file (data/term/…): { key: {label, unit, src, decimals, year} }.
   // Registered once per file; only a team page lists them in step 2, so Exercise 4 and the midterm never see them.
@@ -74,6 +76,7 @@
 
   const DEFAULT_STATE = {
     towns: [], measure: "BPHIGH", method: "quantile", classes: 5, ramp: "Blues", legend: "",
+    olMeasure: "", olMethod: "quantile", olClasses: 3, olColor: "#c026d3", olHide: [], olLegend: "",
     condType: "routes", routeMode: "name", routeNames: [], adminType: 2, rtNumber: "1",
     access: "Y", minAcres: 0, onlyTowns: false, off: [], miles: 0.12,
     bufColor: "#ea580c", condName: "", bufName: "", title: "", imgMode: "all", condTitle: "", imgItem: "overlay", imgTitles: {}, focus: null
@@ -103,6 +106,8 @@
     set(key, value, refit) {
       this.s[key] = value;
       if (key === "measure") this.s.legend = measureLabel(value);
+      if (key === "olMeasure" || key === "olMethod" || key === "olClasses") this.s.olHide = [];
+      if (key === "olMeasure") this.s.olLegend = "";
       if (key === "towns" || key === "condType" || key === "access" || key === "minAcres" || key === "onlyTowns") this.s.focus = null;
       return this.update(refit);
     }
@@ -145,11 +150,14 @@
       this.map = L.map(this.mapEl, { preferCanvas: true, zoomSnap: 0.25 });
       L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
         { maxZoom: 16, attribution: "Basemap: Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community" }).addTo(this.map);
+      const outlinePane = this.map.createPane("outline");
+      outlinePane.style.zIndex = 410; outlinePane.style.pointerEvents = "none";
+      this.olRenderer = L.canvas({ pane: "outline" });
       this.map.createPane("buffers"); this.map.getPane("buffers").style.zIndex = 415;
       this.bufRenderer = L.svg({ pane: "buffers" }).addTo(this.map);
       this.map.createPane("overlay"); this.map.getPane("overlay").style.zIndex = 420;
       this.overlayRenderer = L.canvas({ pane: "overlay" });
-      this.lyr = { grey: L.layerGroup(), tracts: L.layerGroup(), cond: L.layerGroup(), buf: L.layerGroup(), pair: L.layerGroup(), focus: L.layerGroup(), pick: L.layerGroup() };
+      this.lyr = { grey: L.layerGroup(), tracts: L.layerGroup(), outline: L.layerGroup(), cond: L.layerGroup(), buf: L.layerGroup(), pair: L.layerGroup(), focus: L.layerGroup(), pick: L.layerGroup() };
       Object.values(this.lyr).forEach(l => l.addTo(this.map));
       this.map.createPane("labels"); this.map.getPane("labels").style.zIndex = 450; this.map.getPane("labels").style.pointerEvents = "none";
       L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, pane: "labels" }).addTo(this.map);
@@ -242,10 +250,7 @@
     /* ---------------- step 2: color ---------------- */
     gStyle() {
       const s = this.s, w = el("div", { class: "ctl" });
-      const places = Object.keys(root.PLACES_MEASURES).sort((a, b) => root.PLACES_MEASURES[a].label.localeCompare(root.PLACES_MEASURES[b].label));
-      w.innerHTML = `<label>Color tracts by<select data-k="measure">
-          <optgroup label="Health (CDC PLACES 2025)">${places.map(k => `<option value="${k}" ${k === s.measure ? "selected" : ""}>${esc(root.PLACES_MEASURES[k].label)} (${k})</option>`).join("")}</optgroup>
-          <optgroup label="Population (ACS 2019–2023)">${Object.keys(ACS_SHARES).map(k => `<option value="${k}" ${k === s.measure ? "selected" : ""}>${esc(ACS_SHARES[k].label)} (${k})</option>`).join("")}</optgroup>${this.termOptions()}</select></label>
+      w.innerHTML = `<label>Color tracts by<select data-k="measure">${this.measureOptions(s.measure)}</select></label>
         <div class="two"><label>Classification<select data-k="method">${Object.entries(C.METHODS).map(([k, v]) => `<option value="${k}" ${k === s.method ? "selected" : ""}>${v}</option>`).join("")}</select></label>
         <label>Classes<select data-k="classes">${[3, 4, 5, 6, 7].map(n => `<option ${n === s.classes ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
         <div class="lbl">Color ramp</div><div class="ramps">${Object.keys(C.RAMPS).map(r => `<button type="button" data-r="${r}" aria-pressed="${r === s.ramp}" aria-label="${r}">${C.rampColors(r, 5).map(c => `<i style="background:${c}"></i>`).join("")}</button>`).join("")}</div>
@@ -255,12 +260,85 @@
       w.querySelector("[data-k=classes]").onchange = e => this.set("classes", +e.target.value);
       w.querySelector("[data-k=legend]").oninput = e => { s.legend = e.target.value; this.renderLegend(); };
       w.querySelectorAll("[data-r]").forEach(b => b.onclick = () => this.set("ramp", b.dataset.r));
+      w.append(this.gOutline());
       return w;
     }
 
-    termOptions() {
-      const keys = (this.opts.termLayers || []).filter(k => TERM[k]), s = this.s;
-      return keys.length ? `<optgroup label="${esc(this.opts.termHeading || "Term Project layers")}">${keys.map(k => `<option value="${k}" ${k === s.measure ? "selected" : ""}>${esc(TERM[k].per ? measureLabel(k) : TERM[k].label)} (${k})</option>`).join("")}</optgroup>` : "";
+    measureGroup(heading, keys, label, selected, excluded) {
+      const options = keys.filter(k => k !== excluded).map(k => `<option value="${k}" ${k === selected ? "selected" : ""}>${esc(label(k))} (${k})</option>`).join("");
+      return options ? optionGroup(heading, options) : "";
+    }
+
+    measureOptions(selected, excluded) {
+      const placesLabel = k => root.PLACES_MEASURES[k].label;
+      const places = Object.keys(root.PLACES_MEASURES).sort((a, b) => placesLabel(a).localeCompare(placesLabel(b)));
+      return this.measureGroup("Health (CDC PLACES 2025)", places, placesLabel, selected, excluded) +
+        this.measureGroup("Population (ACS 2019–2023)", Object.keys(ACS_SHARES), k => ACS_SHARES[k].label, selected, excluded) +
+        this.termOptions(selected, excluded);
+    }
+
+    termOptions(selected, excluded) {
+      const keys = (this.opts.termLayers || []).filter(k => TERM[k]);
+      return this.measureGroup(this.opts.termHeading || "Term Project layers", keys,
+        k => TERM[k].per ? measureLabel(k) : TERM[k].label, selected, excluded);
+    }
+
+    outlineActive() {
+      const { olMeasure, measure } = this.s;
+      return !!olMeasure && olMeasure !== measure && this.sel.some(f => Number.isFinite(f.properties[valueKey(olMeasure)]));
+    }
+
+    outlineName() { return this.s.olLegend || this.defaultOutlineName(); }
+    defaultOutlineName() { return `${measureLabel(this.s.olMeasure)} (outline)`; }
+
+    outlineRows() {
+      const format = fmtFor(this.s.olMeasure);
+      return this.olBr.slice(1).map((high, i) => ({
+        i, shade: this.olPal[i], range: `${format(this.olBr[i])} – ${format(high)}`, shown: !this.s.olHide.includes(i)
+      }));
+    }
+
+    outlineTracts() {
+      const { olMeasure, olMethod, olHide } = this.s, key = valueKey(olMeasure);
+      const tracts = [];
+      this.sel.forEach(f => {
+        const value = f.properties[key];
+        const k = Number.isFinite(value) ? C.classOf(value, this.olBr, olMethod) : -1;
+        if (k >= 0 && !olHide.includes(k)) tracts.push({ f, k });
+      });
+      return tracts.sort((a, b) => a.k - b.k);
+    }
+
+    gOutline() {
+      const s = this.s, active = this.outlineActive();
+      const w = el("fieldset", { class: "olbox" }, `<legend>Outline layer (optional)</legend>
+        <div class="muted small">Show a second layer as tract outlines on top of your colors.</div>
+        <label>Outline tracts by<select data-k="olMeasure"><option value="">None</option>${this.measureOptions(s.olMeasure, s.measure)}</select></label>
+        ${active ? `<div class="two"><label>Classification<select data-k="olMethod">${Object.entries(C.METHODS).map(([k, v]) => `<option value="${k}" ${k === s.olMethod ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+        <label>Classes<select data-k="olClasses">${[3, 4, 5].map(n => `<option ${n === s.olClasses ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
+        <div class="lbl">Outline color</div><div class="bcols">${BUF_COLORS.map(([c, n]) => `<button type="button" data-oc="${c}" aria-pressed="${c === s.olColor}"><i style="border-color:${c}"></i>${n}</button>`).join("")}</div>
+        <div class="lbl">Outline these classes</div>
+        ${this.outlineRows().map(row => `<label class="check"><input type="checkbox" data-olc="${row.i}" ${row.shown ? "checked" : ""}> <span>${this.outlineSwatch(row)}${row.range}</span></label>`).join("")}
+        <label>Outline name (shows in the legend)<input type="text" data-k="olLegend" value="${esc(s.olLegend)}" placeholder="${esc(this.defaultOutlineName())}"></label>` : ""}`);
+      w.querySelector("[data-k=olMeasure]").onchange = e => this.set("olMeasure", e.target.value);
+      if (active) {
+        w.querySelector("[data-k=olMethod]").onchange = e => this.set("olMethod", e.target.value);
+        w.querySelector("[data-k=olClasses]").onchange = e => this.set("olClasses", +e.target.value);
+        w.querySelector("[data-k=olLegend]").oninput = e => { s.olLegend = e.target.value; this.renderLegend(); };
+        w.querySelectorAll("[data-oc]").forEach(b => b.onclick = () => this.set("olColor", b.dataset.oc));
+        w.querySelectorAll("[data-olc]").forEach(c => c.onchange = () => {
+          const i = +c.dataset.olc;
+          this.set("olHide", c.checked ? s.olHide.filter(k => k !== i) : [...s.olHide, i]);
+        });
+      }
+      return w;
+    }
+
+    outlineSwatch(row) { return `<i class="sw ol" style="border-color:${row.shade}"></i>`; }
+
+    outlineLegendRows() {
+      const rows = this.outlineRows(), shown = rows.filter(row => row.shown);
+      return { shown, note: C.outlineNote(C.METHODS[this.s.olMethod], rows.length, rows.length - shown.length) };
     }
 
     /* ---------------- step 3: condition ---------------- */
@@ -318,8 +396,8 @@
       const key = s.towns.join("|");
       if (this.routeTownsKey !== key) { this.routeTownsKey = key; this.routeTownsMap = C.routeTowns(this.data.routes, this.sel, s.towns); }
       const byTown = this.routeTownsMap, inTowns = this.routeNames.filter(r => byTown[r]), elsewhere = this.routeNames.filter(r => !byTown[r]);
-      return (inTowns.length ? `<optgroup label="In ${esc(C.townsPhrase(s.towns))}">${inTowns.map(r => option(r, `${esc(r)} · ${esc(byTown[r].join(" and "))}`)).join("")}</optgroup>` : "") +
-        `<optgroup label="Elsewhere in Massachusetts">${elsewhere.map(r => option(r, esc(r))).join("")}</optgroup>`;
+      return (inTowns.length ? optionGroup(`In ${C.townsPhrase(s.towns)}`, inTowns.map(r => option(r, `${esc(r)} · ${esc(byTown[r].join(" and "))}`)).join("")) : "") +
+        optionGroup("Elsewhere in Massachusetts", elsewhere.map(r => option(r, esc(r))).join(""));
     }
 
     parkPicker() {
@@ -427,7 +505,7 @@
       const choices = midterm ? MIDTERM_IMAGES.map(([item, label, description]) => radio(item,
         `<b>${label}</b><br><span class="muted small">${description}${item === "cond" && !available ? `<br>${conditionNote}` : ""}</span>`)).join("") : [
         radio("all", "Everything on the map"),
-        radio("tracts", 'Census tract colors only <span class="muted">(no roads, parks, health centers, stores or buffers)</span>'),
+        radio("tracts", 'Census tract colors only <span class="muted">(no roads, parks, health centers, stores, buffers or outlines)</span>'),
         radio("cond", `Neighborhood condition and its buffer only <span class="muted">${available ? "(tract colors left out; tracts drawn as outlines)" : conditionNote}</span>`)
       ].join("");
       w.innerHTML = `<label data-k="title"></label>
@@ -523,6 +601,8 @@
       this.sel = s.towns.length ? this.data.tracts.filter(f => s.towns.includes(f.properties.City_Town)) : this.data.tracts;
       this.br = C.breaks(this.sel.map(f => f.properties[valueKey(s.measure)]), s.method, s.classes);
       this.pal = C.rampColors(s.ramp, Math.max(1, this.br.length - 1));
+      this.olBr = this.outlineActive() ? C.breaks(this.sel.map(f => f.properties[valueKey(s.olMeasure)]), s.olMethod, s.olClasses) : [];
+      if (this.olBr.length) this.olPal = C.outlineShades(s.olColor, Math.max(1, this.olBr.length - 1));
       if (this.team) return this.updateTeam(refit, token);
       this.cond = []; this.bufs = []; this.parkList = []; this.offParks = []; this.centerList = []; this.offCenters = [];
       if (s.condType === "routes") {
@@ -669,6 +749,10 @@
           if (this.opts.pickRows) l.on("click", () => this.pickTract(f.properties.TractFIPS, "map"));
         }
       }).addTo(this.lyr.tracts);
+      if (this.outlineActive()) this.outlineTracts().forEach(({ f, k }) => {
+        L.geoJSON(f, { pane: "outline", renderer: this.olRenderer, interactive: false,
+          style: { fill: false, weight: 3.5, color: this.olPal[k] } }).addTo(this.lyr.outline);
+      });
       const parkTip = f => `<b>${esc(f.properties.SITE_NAME || "Unnamed open space")}</b>, ${esc(f.properties.Town)} · ${fmt(f.properties.GIS_ACRES)} acres<br><span class="muted">Click for options</span>`;
       const parkPop = (f, on) => `<div class="pp"><div class="pph">${esc(f.properties.SITE_NAME || "Unnamed open space")}</div><div class="muted small">${esc(f.properties.Town)} · ${fmt(f.properties.GIS_ACRES)} acres · PUB_ACCESS ${esc(f.properties.PUB_ACCESS)}</div>
         <div class="row" style="margin-top:6px"><button class="btn" type="button" data-zoom="${f.properties.id}">Zoom in on this park</button><button class="btn ghost" type="button" data-tog="${f.properties.id}">${this.team ? (on ? "Switch it off" : "Switch it on") : (on ? "Switch off its buffer" : "Buffer it again")}</button></div>${this.team && s.clip && f.properties.acresInside != null ? `<div class="small"><b>${Number(f.properties.acresInside).toFixed(2)}</b> acres inside your towns</div>` : ""}</div>`;
@@ -754,7 +838,10 @@
       this.pair.filter(p => p.union).forEach(p => L.geoJSON(p.union, { ...options, style: { color: p.color, weight: 2.4, fill: false } }).addTo(this.lyr.pair));
     }
 
-    applyView() { ["overlay", "buffers"].forEach(pane => { this.map.getPane(pane).style.opacity = this.peek ? 0 : this.viewAlpha; }); }
+    applyView() {
+      ["overlay", "buffers"].forEach(pane => { this.map.getPane(pane).style.opacity = this.peek ? 0 : this.viewAlpha; });
+      this.map.getPane("outline").style.opacity = this.peek ? 0 : 1;
+    }
 
     renderInset() {
       const s = this.s;
@@ -795,13 +882,24 @@
     tractPopup(f) {
       const p = f.properties, s = this.s, ci = ciKey(s.measure) && p[ciKey(s.measure)];
       const inBuf = this.team ? this.pair.map(b => `<div>${esc(b.label[0].toUpperCase() + b.label.slice(1))} buffer: <b>${this.touchBy[b.key].has(p.TractFIPS) ? `touches${this.shares && this.shares[p.TractFIPS] ? `, ${esc(C.sharePercent(this.shares[p.TractFIPS][b.key]))} of its land` : ""}` : "does not touch"}</b></div>`).join("") : this.bufs.length ? `<div>${esc(this.bufName())}: <b>${this.touch.has(p.TractFIPS) ? "touches" : "does not touch"}</b></div>` : "";
+      const outline = this.outlineActive() ? `<div class="small">${esc(measureLabel(s.olMeasure))}: <b>${fmtFor(s.olMeasure)(p[valueKey(s.olMeasure)])} ${esc(unitOf(s.olMeasure))}</b></div>` : "";
       return `<div class="pp"><div class="pph">${esc(p.NAMELSAD)}, ${esc(p.City_Town)}</div><div class="muted small">TractFIPS ${esc(p.TractFIPS)}</div>
         <div class="ppv">${fmtFor(s.measure)(p[valueKey(s.measure)])}<span>${unitOf(s.measure) === "year" ? "" : unitOf(s.measure) === "%" ? "%" : " " + esc(unitOf(s.measure))}</span></div><div class="small">${esc(measureLabel(s.measure))}</div>
-        ${ci ? `<div class="small">95% confidence interval: <b>${esc(ci)}</b></div>` : rangeField(s.measure) ? termRangeLine(s.measure, p) : ""}${inBuf}</div>`;
+        ${ci ? `<div class="small">95% confidence interval: <b>${esc(ci)}</b></div>` : rangeField(s.measure) ? termRangeLine(s.measure, p) : ""}${outline}${inBuf}</div>`;
     }
 
     renderLegend() {
       const s = this.s, br = this.br;
+      const fill = `<div class="lt">${esc(s.legend)}</div>` +
+        br.slice(1).map((v, i) => `<div><i class="sw" style="background:${this.pal[i]}"></i>${fmtFor(s.measure)(br[i])} – ${fmtFor(s.measure)(v)}</div>`).join("");
+      const fillNote = `<div class="lsrc">${C.METHODS[s.method]}, ${Math.max(0, br.length - 1)} classes</div>`;
+      let outline = "";
+      if (this.outlineActive()) {
+        const { shown, note } = this.outlineLegendRows();
+        outline = `<div class="lt">${esc(this.outlineName())}</div>` +
+          shown.map(row => `<div>${this.outlineSwatch(row)}${row.range}</div>`).join("") +
+          `<div class="lsrc">${esc(note)}</div>`;
+      }
       if (this.team) {
         const rows = [];
         if (s.show.includes("parks")) rows.push(`<div><i class="sw pk"></i>${PARKS_LABEL}${s.clip && this.townLines.length ? `, clipped to ${esc(s.towns.join(" and "))}` : ""}</div>`);
@@ -812,14 +910,12 @@
         if ((this.opts.stores || []).filter(store => s.show.includes(store.key)).length >= 2) rows.push('<div><svg class="sw split" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 A6 6 0 0 0 6 12 Z" fill="#c62828"/><path d="M6 0 A6 6 0 0 1 6 12 Z" fill="#f9a825"/></svg>A store on two or more of these lists</div>');
         this.pair.forEach(b => rows.push(`<div><i class="sw ln" style="border-color:${b.color};background:${tint(b.color)}"></i>${b.miles}-mile buffer, ${esc(b.label)}</div>`));
         if (this.pair.length === 2) rows.push('<div><i class="sw both"></i>Inside both buffers</div>');
-        this.legendEl.innerHTML = `<div class="lt">${esc(s.legend)}</div>` + br.slice(1).map((v, i) => `<div><i class="sw" style="background:${this.pal[i]}"></i>${fmtFor(s.measure)(br[i])} – ${fmtFor(s.measure)(v)}</div>`).join("") + rows.join("") + `<div class="lsrc">${C.METHODS[s.method]}, ${Math.max(0, br.length - 1)} classes</div>`;
+        this.legendEl.innerHTML = fill + (outline ? fillNote + outline + rows.join("") : rows.join("") + fillNote);
         return;
       }
-      this.legendEl.innerHTML = `<div class="lt">${esc(s.legend)}</div>` +
-        br.slice(1).map((v, i) => `<div><i class="sw" style="background:${this.pal[i]}"></i>${fmtFor(s.measure)(br[i])} – ${fmtFor(s.measure)(v)}</div>`).join("") +
-        (this.bufs.length ? `<div><i class="sw ln" style="border-color:${s.bufColor}"></i>${esc(this.bufName())}</div>` : "") +
-        (this.cond.length ? `<div><i class="sw ${s.condType === "routes" ? "rd" : s.condType === "chcs" ? "hc" : "pk"}"></i>${esc(this.condName())}</div>` : "") +
-        `<div class="lsrc">${C.METHODS[s.method]}, ${Math.max(0, br.length - 1)} classes</div>`;
+      const overlays = (this.bufs.length ? `<div><i class="sw ln" style="border-color:${s.bufColor}"></i>${esc(this.bufName())}</div>` : "") +
+        (this.cond.length ? `<div><i class="sw ${s.condType === "routes" ? "rd" : s.condType === "chcs" ? "hc" : "pk"}"></i>${esc(this.condName())}</div>` : "");
+      this.legendEl.innerHTML = fill + (outline ? fillNote + outline + overlays : overlays + fillNote);
     }
 
     /** What the buffers hold in each town, for the card above the map: [{ town, green, rows }]. A row is
@@ -942,6 +1038,7 @@
       const rqLines = rq ? lines(document.createElement("canvas").getContext("2d"), rqText, 1050, `italic 17px -apple-system, "Helvetica Neue", Arial, sans-serif`) : [];
       const dy = rqLines.length ? rqLines.length * 22 + 8 : 0;
       const mode = this.imageMode(), co = mode === "cond", tractsOnly = mode === "tracts";
+      const outline = mode === "all" && this.outlineActive() ? this.outlineLegendRows() : null;
       const insetOff = this.insetOff || co || tractsOnly;
       const focusGroup = tractsOnly ? [] : this.focusGroup;
       const insetHeight = insetOff ? 0 : 252;
@@ -949,6 +1046,7 @@
       const scratch = document.createElement("canvas").getContext("2d"), legendTop = 100 + dy;
       const wrappedHeight = (text, width, weight, size, lineHeight) => Math.max(0, lines(scratch, text, width, font(weight, size)).length - 1) * lineHeight;
       let legendHeight = co ? 27 : insetHeight + wrappedHeight(s.legend, 290, "bold", 16, 20) + 30 + this.br.slice(1).length * 27 + 32;
+      if (outline) legendHeight += wrappedHeight(this.outlineName(), 290, "bold", 16, 20) + 30 + outline.shown.length * 27 + 32;
       const teamRows = [];
       if (this.team && !tractsOnly) {
         if (s.show.includes("parks")) teamRows.push({ kind: "parks", text: `${PARKS_LABEL}${s.clip && this.townLines.length ? `, clipped to ${s.towns.join(" and ")}` : ""}` });
@@ -974,10 +1072,10 @@
         ...(this.storeDoc ? C.STORE_TYPES.filter(type => s.show.includes(type)).map(type => this.storeDoc.sources[type]) : []),
         ...(s.clip && this.landDocs ? this.landDocs.map(doc => doc.source) : [])] :
         [this.cond.length ? (s.condType === "routes" ? "routes" : s.condType === "chcs" ? "chcs" : "openspace") : null].filter(Boolean).filter(kk => src[kk]).map(kk => src[kk].source);
-      const tractSources = co ? [C.condOnlySource()] : [TERM[s.measure] && TERM[s.measure].src, src.tracts && src.tracts.source];
+      const tractSources = co ? [C.condOnlySource()] : [TERM[s.measure] && TERM[s.measure].src, outline && TERM[s.olMeasure]?.src, src.tracts && src.tracts.source];
       const srcText = C.sourceLine([...tractSources, ...sourceValues]);
       const sourceHeight = wrappedHeight(srcText, 1050, "", 13, 18);
-      const W = 1100, H = this.team || tractsOnly ? Math.max(760 + dy, legendTop + legendHeight + 80) + sourceHeight : insetOff ? 760 + dy : Math.max(760 + dy, legendTop + legendHeight + 80), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const W = 1100, H = this.team || tractsOnly ? Math.max(760 + dy, legendTop + legendHeight + 80) + sourceHeight : insetOff && !outline ? 760 + dy : Math.max(760 + dy, legendTop + legendHeight + 80), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d");
       g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
       const box = [24, 74 + dy, 740, 600], fitBox = [box[0], box[1], box[2], box[3] - 104]; // tracts stop above the north arrow and scale
@@ -998,6 +1096,10 @@
         const c = co ? -1 : C.classOf(f.properties[valueKey(s.measure)], this.br, s.method);
         poly(f.geometry); g.fillStyle = co ? "#ffffff" : c < 0 ? "#e5e5e5" : this.pal[c]; g.fill("evenodd");
         g.strokeStyle = co ? "#4b5552" : "#fff"; g.lineWidth = co ? 1.2 : 1; g.stroke();
+      });
+      if (outline) this.outlineTracts().forEach(({ f, k }) => {
+        g.save(); poly(f.geometry); g.clip("evenodd"); poly(f.geometry);
+        g.strokeStyle = this.olPal[k]; g.lineWidth = 8; g.stroke(); g.restore();
       });
       let pattern;
       if (!tractsOnly) {
@@ -1059,6 +1161,16 @@
         g.fillStyle = "#1d2522"; g.font = font("bold", 16); y = wrap(g, s.legend, x, y, 290, 20) + 30; g.font = font("", 15);
         this.br.slice(1).forEach((v, i) => { g.fillStyle = this.pal[i]; g.fillRect(x, y - 14, 26, 18); g.strokeStyle = "#aaa"; g.strokeRect(x, y - 14, 26, 18); g.fillStyle = "#1d2522"; g.fillText(`${fmtFor(s.measure)(this.br[i])} – ${fmtFor(s.measure)(v)}`, x + 36, y); y += 27; });
         g.fillStyle = "#555"; g.font = font("", 13); g.fillText(`${C.METHODS[s.method]}, ${Math.max(0, this.br.length - 1)} classes`, x, y); y += 32; g.font = font("", 15);
+      }
+      if (outline) {
+        g.fillStyle = "#1d2522"; g.font = font("bold", 16);
+        y = wrap(g, this.outlineName(), x, y, 290, 20) + 30; g.font = font("", 15);
+        outline.shown.forEach(row => {
+          g.fillStyle = "#fff"; g.fillRect(x, y - 14, 26, 18);
+          g.strokeStyle = row.shade; g.lineWidth = 3; g.strokeRect(x, y - 14, 26, 18);
+          g.fillStyle = "#1d2522"; g.fillText(row.range, x + 36, y); y += 27;
+        });
+        g.fillStyle = "#555"; g.font = font("", 13); g.fillText(outline.note, x, y, 290); y += 32; g.font = font("", 15);
       }
       if (this.team) teamRows.forEach(row => {
         if (row.kind === "parks") { g.fillStyle = "rgba(124,184,127,.75)"; g.fillRect(x, y - 14, 26, 18); }
