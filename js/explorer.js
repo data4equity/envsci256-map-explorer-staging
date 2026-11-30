@@ -312,7 +312,7 @@
     gOutline() {
       const s = this.s, active = this.outlineActive();
       const w = el("fieldset", { class: "olbox" }, `<legend>Outline layer (optional)</legend>
-        <div class="muted small">Show a second layer as tract outlines on top of your colors.</div>
+        <div class="muted small">Want to compare two layers on one map? Tracts keep the colors from "Color tracts by," and the layer you pick here is drawn as tract outlines on top, for example two health outcomes, or a health outcome and a population share.</div>
         <label>Outline tracts by<select data-k="olMeasure"><option value="">None</option>${this.measureOptions(s.olMeasure, s.measure)}</select></label>
         ${active ? `<div class="two"><label>Classification<select data-k="olMethod">${Object.entries(C.METHODS).map(([k, v]) => `<option value="${k}" ${k === s.olMethod ? "selected" : ""}>${v}</option>`).join("")}</select></label>
         <label>Classes<select data-k="olClasses">${[3, 4, 5].map(n => `<option ${n === s.olClasses ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
