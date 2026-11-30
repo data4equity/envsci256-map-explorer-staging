@@ -11,7 +11,7 @@
     ["health", "Part 3 · Health outcome map", "Your health outcome colors only.", "tracts"],
     ["share", "Part 4 · Population share", "The population share colors only.", "tracts"],
     ["cond", "Part 4 · Neighborhood condition and its buffer", "Tracts as outlines, with your roads or parks and the buffer.", "cond"],
-    ["overlay", "Part 4 · Map overlay", "Your health outcome colors, with the condition and buffer on top.", "all"],
+    ["overlay", "Part 4 · Map overlay: health outcome and population share", "Your health outcome colors, the population share as outlines (step 2, Outline layer), and your condition and buffer on top.", "all"],
     ["hp", "★ High Pass · Second health outcome", "Your second health outcome colors only.", "tracts"]
   ];
   const COLUMN_NOTES = {
