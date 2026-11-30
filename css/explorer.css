@@ -118,6 +118,7 @@ select[multiple] { padding: 2px; }
 .xlegend { background: rgba(255, 255, 255, .96); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; font-size: .74rem; max-width: 220px; display: grid; gap: 2px; }
 .xlegend .lt { font-weight: 700; font-size: .78rem; margin-bottom: 2px; }
 .xlegend .lsrc { color: var(--muted); margin-top: 3px; }
+.xlegend .lnote { font-style: italic; font-size: 13px; color: #1d2522; margin: 2px 0 8px; line-height: 1.35; }
 .sw { display: inline-block; width: 16px; height: 11px; margin-right: 6px; vertical-align: -1px; border: 1px solid #cfd4d2; }
 .sw.ol { box-sizing: border-box; width: 26px; height: 18px; border: 3px solid; background: #fff; }
 .sw.ln { border: 2.5px solid; background: #fff; }

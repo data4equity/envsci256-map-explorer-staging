@@ -76,7 +76,7 @@
 
   const DEFAULT_STATE = {
     towns: [], measure: "BPHIGH", method: "quantile", classes: 5, ramp: "Blues", legend: "",
-    olMeasure: "", olMethod: "quantile", olClasses: 3, olColor: "#c026d3", olHide: [], olLegend: "",
+    olMeasure: "", olMethod: "quantile", olClasses: 3, olColor: "#c026d3", olHide: [], olLegend: "", olNote: "",
     condType: "routes", routeMode: "name", routeNames: [], adminType: 2, rtNumber: "1",
     access: "Y", minAcres: 0, onlyTowns: false, off: [], miles: 0.12,
     bufColor: "#ea580c", condName: "", bufName: "", title: "", imgMode: "all", condTitle: "", imgItem: "overlay", imgTitles: {}, focus: null
@@ -319,12 +319,15 @@
         <div class="lbl">Outline color</div><div class="bcols">${BUF_COLORS.map(([c, n]) => `<button type="button" data-oc="${c}" aria-pressed="${c === s.olColor}"><i style="border-color:${c}"></i>${n}</button>`).join("")}</div>
         <div class="lbl">Outline these classes</div>
         ${this.outlineRows().map(row => `<label class="check"><input type="checkbox" data-olc="${row.i}" ${row.shown ? "checked" : ""}> <span>${this.outlineSwatch(row)}${row.range}</span></label>`).join("")}
-        <label>Outline name (shows in the legend)<input type="text" data-k="olLegend" value="${esc(s.olLegend)}" placeholder="${esc(this.defaultOutlineName())}"></label>` : ""}`);
+        <label>Outline name (shows in the legend)<input type="text" data-k="olLegend" value="${esc(s.olLegend)}" placeholder="${esc(this.defaultOutlineName())}"></label>
+        <label>Outline note (optional, prints under the outline in the legend)
+          <textarea data-k="olNote" rows="2" maxlength="240" placeholder="Example: Only the highest class is outlined: the tracts where the largest share of residents are 65 and older.">${esc(s.olNote)}</textarea></label>` : ""}`);
       w.querySelector("[data-k=olMeasure]").onchange = e => this.set("olMeasure", e.target.value);
       if (active) {
         w.querySelector("[data-k=olMethod]").onchange = e => this.set("olMethod", e.target.value);
         w.querySelector("[data-k=olClasses]").onchange = e => this.set("olClasses", +e.target.value);
         w.querySelector("[data-k=olLegend]").oninput = e => { s.olLegend = e.target.value; this.renderLegend(); };
+        w.querySelector("[data-k=olNote]").oninput = e => { s.olNote = e.target.value; this.renderLegend(); };
         w.querySelectorAll("[data-oc]").forEach(b => b.onclick = () => this.set("olColor", b.dataset.oc));
         w.querySelectorAll("[data-olc]").forEach(c => c.onchange = () => {
           const i = +c.dataset.olc;
@@ -338,7 +341,11 @@
 
     outlineLegendRows() {
       const rows = this.outlineRows(), shown = rows.filter(row => row.shown);
-      return { shown, note: C.outlineNote(C.METHODS[this.s.olMethod], rows.length, rows.length - shown.length) };
+      return {
+        shown,
+        note: C.outlineNote(C.METHODS[this.s.olMethod], rows.length, rows.length - shown.length),
+        caption: C.outlineCaption(this.s.olNote)
+      };
     }
 
     /* ---------------- step 3: condition ---------------- */
@@ -895,10 +902,10 @@
       const fillNote = `<div class="lsrc">${C.METHODS[s.method]}, ${Math.max(0, br.length - 1)} classes</div>`;
       let outline = "";
       if (this.outlineActive()) {
-        const { shown, note } = this.outlineLegendRows();
+        const { shown, note, caption } = this.outlineLegendRows();
         outline = `<div class="lt">${esc(this.outlineName())}</div>` +
           shown.map(row => `<div>${this.outlineSwatch(row)}${row.range}</div>`).join("") +
-          `<div class="lsrc">${esc(note)}</div>`;
+          `<div class="lsrc">${esc(note)}</div>` + (caption ? `<div class="lnote">${esc(caption)}</div>` : "");
       }
       if (this.team) {
         const rows = [];
@@ -1046,7 +1053,10 @@
       const scratch = document.createElement("canvas").getContext("2d"), legendTop = 100 + dy;
       const wrappedHeight = (text, width, weight, size, lineHeight) => Math.max(0, lines(scratch, text, width, font(weight, size)).length - 1) * lineHeight;
       let legendHeight = co ? 27 : insetHeight + wrappedHeight(s.legend, 290, "bold", 16, 20) + 30 + this.br.slice(1).length * 27 + 32;
-      if (outline) legendHeight += wrappedHeight(this.outlineName(), 290, "bold", 16, 20) + 30 + outline.shown.length * 27 + 32;
+      if (outline) {
+        legendHeight += wrappedHeight(this.outlineName(), 290, "bold", 16, 20) + 30 + outline.shown.length * 27 + wrappedHeight(outline.note, 290, "", 13, 17) + 32;
+        if (outline.caption) legendHeight += wrappedHeight(outline.caption, 290, "italic", 14, 18) + 32;
+      }
       const teamRows = [];
       if (this.team && !tractsOnly) {
         if (s.show.includes("parks")) teamRows.push({ kind: "parks", text: `${PARKS_LABEL}${s.clip && this.townLines.length ? `, clipped to ${s.towns.join(" and ")}` : ""}` });
@@ -1170,7 +1180,12 @@
           g.strokeStyle = row.shade; g.lineWidth = 3; g.strokeRect(x, y - 14, 26, 18);
           g.fillStyle = "#1d2522"; g.fillText(row.range, x + 36, y); y += 27;
         });
-        g.fillStyle = "#555"; g.font = font("", 13); g.fillText(outline.note, x, y, 290); y += 32; g.font = font("", 15);
+        g.fillStyle = "#555"; g.font = font("", 13); y = wrap(g, outline.note, x, y, 290, 17) + 32;
+        if (outline.caption) {
+          g.fillStyle = "#1d2522"; g.font = font("italic", 14);
+          y = wrap(g, outline.caption, x, y, 290, 18) + 32;
+        }
+        g.font = font("", 15);
       }
       if (this.team) teamRows.forEach(row => {
         if (row.kind === "parks") { g.fillStyle = "rgba(124,184,127,.75)"; g.fillRect(x, y - 14, 26, 18); }

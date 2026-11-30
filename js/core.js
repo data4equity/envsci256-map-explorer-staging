@@ -13,7 +13,7 @@
   const BUF_PAIR_COLORS = ["#ea580c", "#1565c0"];
   const STORE_TYPES = ["cigarette", "vape", "liquor", "cannabis", "convenience"];
   const STEP_KEYS = {
-    filter: ["towns"], style: ["measure", "method", "classes", "ramp", "legend", "olMeasure", "olMethod", "olClasses", "olColor", "olHide", "olLegend"],
+    filter: ["towns"], style: ["measure", "method", "classes", "ramp", "legend", "olMeasure", "olMethod", "olClasses", "olColor", "olHide", "olLegend", "olNote"],
     condition: ["condType", "routeMode", "routeNames", "adminType", "rtNumber", "access", "minAcres", "onlyTowns", "off", "chcsOff", "stores", "condName", "focus"],
     buffer: ["miles", "bufMiles", "bufName", "bufColor"],
     show: ["show", "clip", "access", "minAcres", "off", "chcsOff", "routeMode", "routeNames", "adminType", "rtNumber", "focus"],
@@ -47,6 +47,10 @@
       const f = n === 1 ? 1 : 0.35 + 0.65 * i / (n - 1);
       return "#" + channels.map(c => Math.round(255 - (255 - c) * f).toString(16).padStart(2, "0")).join("");
     });
+  }
+
+  function outlineCaption(raw) {
+    return String(raw || "").replace(/\s+/g, " ").trim().slice(0, 240).trim();
   }
 
   function outlineNote(methodLabel, n, hiddenCount) {
@@ -423,7 +427,7 @@
     return "Sources: " + [...new Set(normalized)].join("; ") + ".";
   }
 
-  const api = { condOnlyTitle, condOnlySource, sourceLine, selectAllState, bufferMilesFor, routeTowns, townsPhrase, teamGroupShown, normalizeTeamLayers, TEAM_BUF_ORDER, BUF_PAIR_COLORS, STORE_TYPES, bufferPairColors, toggleBuffer, migrateTeamState, clipToTowns, mergedBuffer, polygonPieces, overlapOf, landShare, sharePercent, shareCell, tractShares, greenShare, cityGreen, estimateInside, slicePaths, listNames, storePlacesFor, placeTypes, fitProjection, pathFor, STEP_KEYS, resetStep, NO_CONDITION, RAMPS, METHODS, rampColors, outlineShades, outlineNote, breaks, classOf, paddedBbox, townsInBbox, filterRoutes, clipToBbox,
+  const api = { condOnlyTitle, condOnlySource, sourceLine, selectAllState, bufferMilesFor, routeTowns, townsPhrase, teamGroupShown, normalizeTeamLayers, TEAM_BUF_ORDER, BUF_PAIR_COLORS, STORE_TYPES, bufferPairColors, toggleBuffer, migrateTeamState, clipToTowns, mergedBuffer, polygonPieces, overlapOf, landShare, sharePercent, shareCell, tractShares, greenShare, cityGreen, estimateInside, slicePaths, listNames, storePlacesFor, placeTypes, fitProjection, pathFor, STEP_KEYS, resetStep, NO_CONDITION, RAMPS, METHODS, rampColors, outlineShades, outlineNote, outlineCaption, breaks, classOf, paddedBbox, townsInBbox, filterRoutes, clipToBbox,
     pointsInBbox, pointsInTracts, nearestEdge, storeRows, filterOpenSpace, bufferEach, touchedTracts, countByTown, touchingGroup, acsRange, encodeState, decodeState };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ExplorerCore = api;
