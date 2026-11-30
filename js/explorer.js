@@ -559,6 +559,18 @@
       return "all";
     }
 
+    imageFill() {
+      const s = this.s;
+      if (this.isMidterm() && C.shareImageFrom(this.imageItem(), s.measure, s.olMeasure, this.outlineActive(), Object.keys(ACS_SHARES)) === "outline") {
+        return {
+          measure: s.olMeasure, method: s.olMethod,
+          legend: s.olLegend ? s.olLegend.replace(/\s*\(outline\)\s*$/, "") : measureLabel(s.olMeasure),
+          br: this.olBr, pal: C.rampColors(s.ramp, Math.max(1, this.olBr.length - 1))
+        };
+      }
+      return { measure: s.measure, method: s.method, legend: s.legend, br: this.br, pal: this.pal };
+    }
+
     link() { return `${location.origin}${location.pathname}#${C.encodeState(this.s)}`; }
     async copyLink(out) {
       const url = this.link();
@@ -577,7 +589,7 @@
     }
     condName() { return this.s.condName || this.condLabel(); }
     bufName() { return this.s.bufName || `${this.s.miles}-mile buffer`; }
-    defaultTitle() { const m = this.s.measure; return `${TERM[m] ? TERM[m].label : measureLabel(m).replace(/, %$/, "")} by census tract${this.s.towns.length ? ", " + this.s.towns.join(" and ") : ", Massachusetts"}, ${TERM[m] ? TERM[m].year : 2023}`; }
+    defaultTitle() { const { measure: m } = this.imageFill(); return `${TERM[m] ? TERM[m].label : measureLabel(m).replace(/, %$/, "")} by census tract${this.s.towns.length ? ", " + this.s.towns.join(" and ") : ", Massachusetts"}, ${TERM[m] ? TERM[m].year : 2023}`; }
 
     defaultCondTitle() {
       const s = this.s;
@@ -1044,6 +1056,7 @@
       const s = this.s, rq = String(s.rq || "").trim(), rqText = rq ? `Research question: ${rq}` : "";
       const rqLines = rq ? lines(document.createElement("canvas").getContext("2d"), rqText, 1050, `italic 17px -apple-system, "Helvetica Neue", Arial, sans-serif`) : [];
       const dy = rqLines.length ? rqLines.length * 22 + 8 : 0;
+      const { measure, method, legend, br, pal } = this.imageFill();
       const mode = this.imageMode(), co = mode === "cond", tractsOnly = mode === "tracts";
       const outline = mode === "all" && this.outlineActive() ? this.outlineLegendRows() : null;
       const insetOff = this.insetOff || co || tractsOnly;
@@ -1052,7 +1065,7 @@
       const font = (w, px) => `${w} ${px}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
       const scratch = document.createElement("canvas").getContext("2d"), legendTop = 100 + dy;
       const wrappedHeight = (text, width, weight, size, lineHeight) => Math.max(0, lines(scratch, text, width, font(weight, size)).length - 1) * lineHeight;
-      let legendHeight = co ? 27 : insetHeight + wrappedHeight(s.legend, 290, "bold", 16, 20) + 30 + this.br.slice(1).length * 27 + 32;
+      let legendHeight = co ? 27 : insetHeight + wrappedHeight(legend, 290, "bold", 16, 20) + 30 + br.slice(1).length * 27 + 32;
       if (outline) {
         legendHeight += wrappedHeight(this.outlineName(), 290, "bold", 16, 20) + 30 + outline.shown.length * 27 + wrappedHeight(outline.note, 290, "", 13, 17) + 32;
         if (outline.caption) legendHeight += wrappedHeight(outline.caption, 290, "italic", 14, 18) + 32;
@@ -1082,7 +1095,7 @@
         ...(this.storeDoc ? C.STORE_TYPES.filter(type => s.show.includes(type)).map(type => this.storeDoc.sources[type]) : []),
         ...(s.clip && this.landDocs ? this.landDocs.map(doc => doc.source) : [])] :
         [this.cond.length ? (s.condType === "routes" ? "routes" : s.condType === "chcs" ? "chcs" : "openspace") : null].filter(Boolean).filter(kk => src[kk]).map(kk => src[kk].source);
-      const tractSources = co ? [C.condOnlySource()] : [TERM[s.measure] && TERM[s.measure].src, outline && TERM[s.olMeasure]?.src, src.tracts && src.tracts.source];
+      const tractSources = co ? [C.condOnlySource()] : [TERM[measure] && TERM[measure].src, outline && TERM[s.olMeasure]?.src, src.tracts && src.tracts.source];
       const srcText = C.sourceLine([...tractSources, ...sourceValues]);
       const sourceHeight = wrappedHeight(srcText, 1050, "", 13, 18);
       const W = 1100, H = this.team || tractsOnly ? Math.max(760 + dy, legendTop + legendHeight + 80) + sourceHeight : insetOff && !outline ? 760 + dy : Math.max(760 + dy, legendTop + legendHeight + 80), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -1103,8 +1116,8 @@
         poly(f.geometry); g.fillStyle = "#e3e6e5"; g.fill("evenodd"); g.strokeStyle = "#fff"; g.lineWidth = 0.8; g.stroke();
       });
       this.sel.forEach(f => {
-        const c = co ? -1 : C.classOf(f.properties[valueKey(s.measure)], this.br, s.method);
-        poly(f.geometry); g.fillStyle = co ? "#ffffff" : c < 0 ? "#e5e5e5" : this.pal[c]; g.fill("evenodd");
+        const c = co ? -1 : C.classOf(f.properties[valueKey(measure)], br, method);
+        poly(f.geometry); g.fillStyle = co ? "#ffffff" : c < 0 ? "#e5e5e5" : pal[c]; g.fill("evenodd");
         g.strokeStyle = co ? "#4b5552" : "#fff"; g.lineWidth = co ? 1.2 : 1; g.stroke();
       });
       if (outline) this.outlineTracts().forEach(({ f, k }) => {
@@ -1158,9 +1171,9 @@
         g.fillStyle = "#1d2522"; g.font = font("bold", 13); g.fillText("Census tract colors only", x, y);
         const top = y + 10, project = C.fitProjection(turf.bbox(turf.featureCollection(this.sel)), 290, 210).project;
         g.fillStyle = "#eef0ef"; g.fillRect(x, top, 290, 210);
-        this.sel.forEach(f => { const c = C.classOf(f.properties[valueKey(s.measure)], this.br, s.method);
+        this.sel.forEach(f => { const c = C.classOf(f.properties[valueKey(measure)], br, method);
           const path = new Path2D(C.pathFor(f.geometry, point => { const [a, b] = project(point); return [x + a, top + b]; }));
-          g.fillStyle = c < 0 ? "#e5e5e5" : this.pal[c]; g.fill(path, "evenodd"); g.strokeStyle = "#fff"; g.lineWidth = 0.6; g.stroke(path); });
+          g.fillStyle = c < 0 ? "#e5e5e5" : pal[c]; g.fill(path, "evenodd"); g.strokeStyle = "#fff"; g.lineWidth = 0.6; g.stroke(path); });
         y += insetHeight;
       }
       if (co) {
@@ -1168,9 +1181,9 @@
         g.strokeStyle = "#4b5552"; g.lineWidth = 1.2; g.strokeRect(x, y - 14, 26, 18);
         g.fillStyle = "#1d2522"; g.font = font("", 15); g.fillText("Census tract", x + 36, y); y += 27;
       } else {
-        g.fillStyle = "#1d2522"; g.font = font("bold", 16); y = wrap(g, s.legend, x, y, 290, 20) + 30; g.font = font("", 15);
-        this.br.slice(1).forEach((v, i) => { g.fillStyle = this.pal[i]; g.fillRect(x, y - 14, 26, 18); g.strokeStyle = "#aaa"; g.strokeRect(x, y - 14, 26, 18); g.fillStyle = "#1d2522"; g.fillText(`${fmtFor(s.measure)(this.br[i])} – ${fmtFor(s.measure)(v)}`, x + 36, y); y += 27; });
-        g.fillStyle = "#555"; g.font = font("", 13); g.fillText(`${C.METHODS[s.method]}, ${Math.max(0, this.br.length - 1)} classes`, x, y); y += 32; g.font = font("", 15);
+        g.fillStyle = "#1d2522"; g.font = font("bold", 16); y = wrap(g, legend, x, y, 290, 20) + 30; g.font = font("", 15);
+        br.slice(1).forEach((v, i) => { g.fillStyle = pal[i]; g.fillRect(x, y - 14, 26, 18); g.strokeStyle = "#aaa"; g.strokeRect(x, y - 14, 26, 18); g.fillStyle = "#1d2522"; g.fillText(`${fmtFor(measure)(br[i])} – ${fmtFor(measure)(v)}`, x + 36, y); y += 27; });
+        g.fillStyle = "#555"; g.font = font("", 13); g.fillText(`${C.METHODS[method]}, ${Math.max(0, br.length - 1)} classes`, x, y); y += 32; g.font = font("", 15);
       }
       if (outline) {
         g.fillStyle = "#1d2522"; g.font = font("bold", 16);
