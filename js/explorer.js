@@ -321,7 +321,7 @@
         ${this.outlineRows().map(row => `<label class="check"><input type="checkbox" data-olc="${row.i}" ${row.shown ? "checked" : ""}> <span>${this.outlineSwatch(row)}${row.range}</span></label>`).join("")}
         <label>Outline name (shows in the legend)<input type="text" data-k="olLegend" value="${esc(s.olLegend)}" placeholder="${esc(this.defaultOutlineName())}"></label>
         <label>Outline note (optional, prints under the outline in the legend)
-          <textarea data-k="olNote" rows="2" maxlength="240" placeholder="Example: Only the highest class is outlined: the tracts where the largest share of residents are 65 and older.">${esc(s.olNote)}</textarea></label>` : ""}`);
+          <textarea data-k="olNote" rows="2" maxlength="240" placeholder="Example: Only the highest class is outlined. These are the tracts with the highest percentages of residents 65 and older.">${esc(s.olNote)}</textarea></label>` : ""}`);
       w.querySelector("[data-k=olMeasure]").onchange = e => this.set("olMeasure", e.target.value);
       if (active) {
         w.querySelector("[data-k=olMethod]").onchange = e => this.set("olMethod", e.target.value);
