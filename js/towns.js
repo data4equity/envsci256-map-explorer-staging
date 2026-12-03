@@ -20,6 +20,7 @@
     ["EMOTIONSPT", "Lack of social and emotional support among adults, %"], ["HOUSINSECU", "Housing insecurity in the past 12 months among adults, %"],
     ["SHUTUTILITY", "Utility services threat in the past 12 months among adults, %"]];
   const HOME = "Chelsea";
+  const OTHER_TOWN_FILL = "#e3e6e5";
   // Her asks 2026-11-25: each city in the comparison table is outlined in its own color, matched in the table and
   // the legend, and the colors contrast with one another (blue, lime green, magenta, black first). None is orange,
   // red or yellow, so they stand apart from the town colors and the yellow highlight.
@@ -123,7 +124,7 @@
 
   const rowKeys = config => config.groups.flatMap(([, rows]) => rows.map(([key]) => key));
   const INTERVAL_NOTE = "Numbers in parentheses are 95% confidence intervals.";
-  const imageDefaults = () => ({ title: "", map: true, table: true, question: true, intervals: true, rows: [], leaveOut: [] });
+  const imageDefaults = () => ({ title: "", map: true, others: false, table: true, question: true, intervals: true, rows: [], leaveOut: [] });
   const defaultImageTitle = (name, cols) => {
     const cities = cols.length === 1 ? cols[0] : cols.slice(0, -1).join(", ") + " and " + cols[cols.length - 1];
     return name.replace(/, %$/, "") + ": " + (cols.length ? cities : "Massachusetts cities and towns");
@@ -301,14 +302,15 @@
       const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
       panel.innerHTML = `<label>Image title<input type="text" data-k="title"></label>
         <fieldset class="olbox"><legend>Show in the image</legend>
-          ${check("map", "Map and legend")}${check("table", "Comparison table")}
+          ${check("map", "Map and legend")}${check("others", "Map colors for other cities and towns")}
+          ${check("table", "Comparison table")}
           ${check("question", "Your research question")}${check("intervals", "95% confidence intervals")}
         </fieldset>
         <div data-k="image-rows"></div>
         <button type="button" class="btn" data-k="save">Save image</button>
         <p class="muted small" data-k="save-help" hidden>Tick the map or the comparison table first.</p>`;
       q("title").oninput = e => { this.image.title = e.target.value; };
-      ["map", "table", "question", "intervals"].forEach(key => q(key).onchange = e => { this.image[key] = e.target.checked; this.syncImage(); });
+      ["map", "others", "table", "question", "intervals"].forEach(key => q(key).onchange = e => { this.image[key] = e.target.checked; this.syncImage(); });
       q("save").onclick = () => this.previewImage();
       this.syncImage();
     }
@@ -316,7 +318,8 @@
     syncImage() {
       const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
       q("title").value = this.image.title;
-      ["map", "table", "question", "intervals"].forEach(key => { q(key).checked = this.image[key]; });
+      ["map", "others", "table", "question", "intervals"].forEach(key => { q(key).checked = this.image[key]; });
+      q("others").disabled = !this.image.map;
       const list = q("image-rows"), keys = contextRows(this.config, this.key, this.image.rows);
       const { table, leaveOut } = this.image;
       list.innerHTML = keys.length ? `<fieldset class="olbox"><legend>Other variables in the image</legend>
@@ -365,13 +368,17 @@
       let hatch;
       if (map) {
         const { fill, title, keys, count } = this.mapColors();
+        const greyOthers = this.cols.length > 0 && !this.image.others;
+        const imageFill = f => greyOthers && !this.cols.includes(f.properties.NAME) ? OTHER_TOWN_FILL : fill(f);
+        const selectedFills = new Set(this.cols.map(name => fill(this.by[name])));
         const box = [left, y - 10, 740, 600], x = left + 762, legendWidth = W - left - x;
         paint.push(() => {
           hatch = townHatch(g);
-          this.drawImageMap(g, box, fill, hatch, font);
+          this.drawImageMap(g, box, imageFill, hatch, font);
         });
         let ly = write(title, x, y + 16, legendWidth, font("bold", 16), 20) + 8;
-        keys.forEach(([color, label]) => {
+        keys.forEach(([color, label], i) => {
+          if (greyOthers && i >= count && !selectedFills.has(color)) return;
           swatch(x, ly - 14, color);
           ly = write(label, x + 36, ly, legendWidth - 36, font("", 15), 19) + 8;
         });
@@ -379,6 +386,10 @@
           swatch(x, ly - 14, cityColor(i), true);
           ly = write(name, x + 36, ly, legendWidth - 36, font("", 15), 19) + 8;
         });
+        if (greyOthers) {
+          swatch(x, ly - 14, OTHER_TOWN_FILL);
+          ly = write("Other cities and towns (not compared)", x + 36, ly, legendWidth - 36, font("", 15), 19) + 8;
+        }
         ly = write(this.classNote(count), x, ly, legendWidth, font("", 13), 18);
         y = Math.max(box[1] + box[3], ly) + 38;
       }
@@ -472,7 +483,7 @@
         const p = path(f), color = fill(f);
         g.fillStyle = color === "hatch" ? hatch : color;
         g.fill(p, "evenodd");
-        g.strokeStyle = "#fff"; g.lineWidth = 0.5; g.stroke(p);
+        g.strokeStyle = color === OTHER_TOWN_FILL ? "#c3c9c6" : "#fff"; g.lineWidth = 0.5; g.stroke(p);
       });
       const outlines = cities.map(path);
       g.strokeStyle = "#fff"; g.lineWidth = 5.5;
@@ -629,6 +640,7 @@
       this.el.querySelector("[data-k=title]").placeholder = defaultImageTitle(this.label(this.key), this.cols);
       const box = this.el.querySelector("[data-k=state]");
       box.closest("label").hidden = !this.cols.length; box.checked = this.showState;
+      this.el.querySelector("[data-k=others]").closest("label").hidden = !this.cols.length;
       const add = this.el.querySelector("[data-k=add]");
       add.innerHTML = `<option value="">+ Add a comparison city…</option>` + Object.keys(this.by).filter(t => !this.cols.includes(t)).sort().map(t => `<option>${esc(t)}</option>`).join("");
     }
