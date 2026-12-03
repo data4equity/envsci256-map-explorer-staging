@@ -89,8 +89,7 @@
       defaultKey: "pct_medicaid_not_ftyr", mapKeys: ["pct_medicaid_not_ftyr", "pct_medicaid_19_64", "pct_private_19_64"], ramp: "Purples",
       groups: [
         ["Could be affected by the work rule · adults 19 to 64", [
-          ["pct_medicaid_not_ftyr"], ["pct_medicaid_nowork", "– did not work in the past 12 months, %"],
-          ["pct_medicaid_parttime", "– worked less than full-time, year-round, %"]]],
+          ["pct_medicaid_not_ftyr"], ["pct_medicaid_nowork"], ["pct_medicaid_parttime"]]],
         ["Insurance before the rule · adults 19 to 64", [["pct_medicaid_19_64"], ["pct_private_19_64"], ["pct_uninsured_19_64"]]],
         ["Possible barriers to keeping coverage · households", [["pct_limited_english"], ["pct_no_internet"]]]
       ],
