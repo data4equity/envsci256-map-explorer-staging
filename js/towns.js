@@ -302,7 +302,7 @@
       const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
       panel.innerHTML = `<label>Image title<input type="text" data-k="title"></label>
         <fieldset class="olbox"><legend>Show in the image</legend>
-          ${check("map", "Map and legend")}${check("others", "Map colors for other cities and towns")}
+          ${check("map", "Map and legend")}${check("others", "Map colors for surrounding cities and towns")}
           ${check("table", "Comparison table")}
           ${check("question", "Your research question")}${check("intervals", "95% confidence intervals")}
         </fieldset>
@@ -388,7 +388,7 @@
         });
         if (greyOthers) {
           swatch(x, ly - 14, OTHER_TOWN_FILL);
-          ly = write("Other cities and towns (not compared)", x + 36, ly, legendWidth - 36, font("", 15), 19) + 8;
+          ly = write("Surrounding cities and towns (not compared)", x + 36, ly, legendWidth - 36, font("", 15), 19) + 8;
         }
         ly = write(this.classNote(count), x, ly, legendWidth, font("", 13), 18);
         y = Math.max(box[1] + box[3], ly) + 38;
