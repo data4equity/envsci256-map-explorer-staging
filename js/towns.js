@@ -156,9 +156,9 @@
   const cell = parts => parts.map((p, i) => i ? `<br><span class="ci">${esc(p)}</span>` : esc(p)).join("");
 
   class TownArea {
-    /** doc: the question's town file; cards: [{ title, rows }] for this tab's "About these data". */
-    constructor(el, doc, cards, cardsHtml, config = CONFIGS.d) {
-      this.el = el; this.doc = doc; this.cards = cards; this.cardsHtml = cardsHtml; this.config = config; this.key = config.defaultKey; this.ramp = config.ramp; this.image = imageDefaults(); this.cols = []; this.showState = false; this.pick = null;
+    /** doc: the question's town file. */
+    constructor(el, doc, config = CONFIGS.d) {
+      this.el = el; this.doc = doc; this.config = config; this.key = config.defaultKey; this.ramp = config.ramp; this.image = imageDefaults(); this.cols = []; this.showState = false; this.pick = null;
       this.by = Object.fromEntries(doc.features.map(f => [f.properties.NAME, f]));
       this.build();
     }
@@ -166,8 +166,7 @@
     label(key) { return this.rowLabel(...this.config.groups.flatMap(([, rows]) => rows).find(([k]) => k === key)); }
 
     build() {
-      const { note, summary } = this.config;
-      const fold = this.cardsHtml ? this.cardsHtml(this.cards) : this.cards.map(c => `<div class="dcard"><h3>${esc(c.title)}</h3><table>${c.rows.map(([h, t]) => `<tr><th scope="row">${esc(h)}</th><td>${esc(t)}</td></tr>`).join("")}</table></div>`).join("");
+      const { note } = this.config;
       this.el.innerHTML = `<div class="tnote"><p class="tnote-h">${esc(note.title)}</p><p>${esc(note.intro)}</p><ul>${note.items.map(([b, r]) => `<li><b>${esc(b)}</b>${esc(r)}</li>`).join("")}</ul></div>
         <div class="xp">
           <div class="xpanel">
@@ -197,8 +196,7 @@
         <p class="muted small">Add your comparison cities and towns in step 1. Click a city or town on the map, or its name in the table, to highlight it in both.</p>
         <details class="about ttab"><summary><span class="tbtn"><span class="tbtn-open">▸ Other variables for context</span><span class="tbtn-close">▾ Hide: Other variables for context</span></span><span class="tsum">The other variables in this tab, for the same cities and towns</span></summary>
           <div class="tscroll ttable tcontext"></div><p class="muted small">${INTERVAL_NOTE}</p>
-        </details>
-        <details class="about ttab"><summary><span class="tbtn"><span class="tbtn-open">▸ About these data</span><span class="tbtn-close">▾ Hide: About these data</span></span><span class="tsum">${esc(summary)}</span></summary><div class="dcards">${fold}</div></details>`;
+        </details>`;
       this.el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { this.ramp = b.dataset.r; this.draw(); });
       this.renderImagePanel();
       this.steps = [...this.el.querySelectorAll(".xpanel details")];
@@ -353,41 +351,69 @@
       let hasIntervals = false;
       if (rows.length) {
         const cols = this.tableCities();
-        const labelWidth = 270, gap = 12;
+        const labelWidth = 270, gap = 12, padding = 8;
+        const textBlock = (text, w, f, lh) => {
+          const wrapped = lines(g, text, w, f);
+          return {
+            height: wrapped.length * lh,
+            width: () => Math.min(w, Math.max(0, ...wrapped.map(line => g.measureText(line).width))),
+            draw: (x, top, align = "center") => paint.push(() => {
+              g.font = f; g.fillStyle = "#1d2522"; g.textAlign = align; g.textBaseline = "middle";
+              wrapped.forEach((line, i) => g.fillText(line, x, top + (i + 0.5) * lh, w));
+              g.textAlign = "start"; g.textBaseline = "alphabetic";
+            })
+          };
+        };
         tableBlocks(cols).forEach(block => {
-          const colWidth = (width - labelWidth) / block.length;
-          const colX = i => left + labelWidth + i * colWidth;
+          const colWidth = (width - labelWidth) / block.length, w = colWidth - gap;
+          const center = i => left + labelWidth + (i + 0.5) * colWidth;
           const rule = top => paint.push(() => { g.fillStyle = "#d8dedb"; g.fillRect(left, top, width, 1); });
-          y = Math.max(...block.map(({ name, color }, i) => {
-            const x = colX(i), offset = color ? 34 : 0;
-            if (color) swatch(x, y - 13, color, true);
-            return write(name, x + offset, y, colWidth - gap - offset, font("bold", 15), 19);
-          })) + 5;
+          const headers = block.map(({ name, color }) => {
+            const offset = color ? 34 : 0;
+            const text = textBlock(name, w - offset, font("bold", 15), 19);
+            return { text, color, offset, nameWidth: text.width() };
+          });
+          const headerHeight = Math.max(...headers.map(({ text }) => text.height));
+          headers.forEach(({ text, color, offset, nameWidth }, i) => {
+            const x = center(i);
+            if (color) swatch(x - (offset + nameWidth) / 2, y + headerHeight / 2 - 9, color, true);
+            text.draw(x + offset / 2, y + (headerHeight - text.height) / 2);
+          });
+          y += headerHeight + padding;
           rows.forEach((key, index) => {
             const main = table && index === 0;
             if (!main && index === Number(table)) {
-              rule(y - 15);
-              y = write("Other variables for context", left, y + 5, width, font("bold", 14), 18) + 5;
+              rule(y);
+              y = write("Other variables for context", left, y + 20, width, font("bold", 14), 18);
             }
-            const top = y - 15;
-            let end;
-            if (main) paint.push(() => { g.fillStyle = "#f1f3f2"; g.fillRect(left, top, width, end - top - 15); });
-            const field = this.doc.fields[key], bottom = write(this.label(key), left, y, labelWidth - gap, font(main ? "bold" : "", 15), 19);
-            end = Math.max(bottom, ...block.map(({ props, isState }, i) => {
+            const field = this.doc.fields[key], valueFont = font(main ? "bold" : "", 15);
+            const inset = main ? padding : 0;
+            const label = textBlock(this.label(key), labelWidth - gap - inset, valueFont, 19);
+            const cells = block.map(({ props, isState }) => {
               const [value, ...notes] = this.config.cell(field, props, key, isState);
-              const x = colX(i), w = colWidth - gap;
-              let cy = write(value, x, y, w, font(main ? "bold" : "", 15), 19);
+              const parts = [textBlock(value, w, valueFont, 19)];
               notes.forEach(note => {
                 const ci = note.startsWith("(");
                 if (ci && !intervals) return;
                 if (ci) hasIntervals = true;
-                cy = write(note, x, cy, w, font("", 13), 17);
+                parts.push(textBlock(note, w, font("", 13), 17));
               });
-              return cy;
-            })) + 7;
-            y = end;
+              return { parts, height: parts.reduce((sum, part) => sum + part.height, 0) };
+            });
+            const height = Math.max(label.height, ...cells.map(cell => cell.height)) + 2 * padding;
+            const middle = y + height / 2;
+            if (main) {
+              const top = y;
+              paint.push(() => { g.fillStyle = "#f1f3f2"; g.fillRect(left, top, width, height); });
+            }
+            label.draw(left + inset, middle - label.height / 2, "left");
+            cells.forEach(({ parts, height }, i) => {
+              let top = middle - height / 2;
+              parts.forEach(part => { part.draw(center(i), top); top += part.height; });
+            });
+            y += height;
           });
-          y += 12;
+          y += 28;
         });
       }
       if (hasIntervals) y = write(INTERVAL_NOTE, left, y, width, font("", 13), 18, "#444");
