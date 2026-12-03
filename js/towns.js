@@ -3,7 +3,7 @@
    The pure functions at the top are exported for the Node tests; the TownArea class is the page. */
 (function (root) {
   const C = () => (typeof ExplorerCore !== "undefined" ? ExplorerCore : root.ExplorerCore);
-  const ONE_VARIABLE = ["One variable at a time:", " choose a variable in step 2, and the map and the comparison table show it for your cities. The other variables are context, below the table."];
+  const ONE_VARIABLE = ["One variable at a time:", " choose a variable in step 2, and the map shows it. The comparison table shows it for your cities. In step 3, add other variables to the table for context."];
   const NOTE = {
     title: "What is in this tab, and why some of it is not in the “Census tracts” tab",
     intro: "The “Census tracts” tab shows census tracts. Each tract is a stand-in (proxy) for a neighborhood within a city. Some data for Question D are published only for whole cities and towns, so they are in this tab instead. Compare these numbers city with city, or with the state. Do not compare them with the “Census tracts” tab.",
@@ -117,10 +117,9 @@
     const cities = cols.length === 1 ? cols[0] : cols.slice(0, -1).join(", ") + " and " + cols[cols.length - 1];
     return name.replace(/, %$/, "") + ": " + (cols.length ? cities : "Massachusetts cities and towns");
   };
-  const canSaveImage = (image, key) => image.map || image.table || image.rows.some(k => k !== key);
-  const imageRows = (config, key, image) => [
-    ...(image.table ? [key] : []), ...rowKeys(config).filter(k => k !== key && image.rows.includes(k))
-  ];
+  const canSaveImage = image => image.map || image.table;
+  const contextRows = (config, key, rows) => rowKeys(config).filter(k => k !== key && rows.includes(k));
+  const imageRows = (config, key, image) => image.table ? [key, ...contextRows(config, key, image.rows)] : [];
   function imageSelectAll(config, key, rows) {
     const other = rowKeys(config).filter(k => k !== key);
     return C().selectAllState(other.filter(k => !rows.includes(k)).length, other.length);
@@ -184,7 +183,8 @@
                 <div><div class="lbl" id="town-map-colors">Map colors</div><div class="ramps" role="group" aria-labelledby="town-map-colors">${Object.keys(C().RAMPS).map(r => `<button type="button" data-r="${r}" aria-pressed="${r === this.ramp}" aria-label="${r}">${C().rampColors(r, 5).map(c => `<i style="background:${c}"></i>`).join("")}</button>`).join("")}</div></div>
               </div>
             </details>
-            <details><summary><span class="num">3</span> Save your image</summary><div class="ctl timage"></div></details>
+            <details><summary><span class="num">3</span> Add other variables for context<button type="button" class="rlink" data-reset="context">Reset</button></summary><div class="ctl tcontext"></div></details>
+            <details><summary><span class="num">4</span> Save your image</summary><div class="ctl timage"></div></details>
           </div>
           <div class="xmapcol">
             <div class="xmap tmap" role="region" aria-label="Map of Massachusetts cities and towns"></div>
@@ -193,12 +193,9 @@
         </div>
         <h3 class="th">Your comparison table</h3>
         <div class="tcomparison"></div>
-        <p class="muted small">Add your comparison cities and towns in step 1. Click a city or town on the map, or its name in the table, to highlight it in both.</p>
-        <details class="about ttab"><summary><span class="tbtn"><span class="tbtn-open">▸ Other variables for context</span><span class="tbtn-close">▾ Hide: Other variables for context</span></span><span class="tsum">The other variables in this tab, for the same cities and towns</span></summary>
-          <div class="tscroll ttable tcontext"></div><p class="muted small">${INTERVAL_NOTE}</p>
-        </details>`;
+        <p class="muted small">Add your comparison cities and towns in step 1. Click a city or town on the map, or its name in the table, to highlight it in both.</p>`;
       this.el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { this.ramp = b.dataset.r; this.draw(); });
-      this.renderImagePanel();
+      this.renderImagePanel(); this.renderContextPanel();
       this.steps = [...this.el.querySelectorAll(".xpanel details")];
       this.steps.forEach(step => {
         step.querySelector("summary").onclick = e => {
@@ -209,6 +206,7 @@
       });
       this.el.querySelector("[data-reset=cities]").onclick = e => { e.preventDefault(); e.stopPropagation(); this.resetCities(); };
       this.el.querySelector("[data-reset=variable]").onclick = e => { e.preventDefault(); e.stopPropagation(); this.ramp = this.config.ramp; this.chooseVariable(this.config.defaultKey); };
+      this.el.querySelector("[data-reset=context]").onclick = e => { e.preventDefault(); e.stopPropagation(); this.resetContext(); };
       this.el.querySelector("[data-k=measure]").onchange = e => this.chooseVariable(e.target.value);
       this.el.querySelector("[data-k=tstart]").onclick = () => this.startOver();
       this.el.querySelector("[data-k=add]").onchange = e => { if (e.target.value) this.add(e.target.value); };
@@ -219,7 +217,7 @@
       this.map = L.map(mapEl, { renderer: this.svg, zoomSnap: 0.25 });
       L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
         { maxZoom: 16, attribution: "Basemap: Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community" }).addTo(this.map);
-      // A click on a city or town also highlights it in both tables (her ask 2026-11-20).
+      // A click on a city or town also highlights it in the table (her ask 2026-11-20).
       this.layer = L.geoJSON(this.doc, { onEachFeature: (f, l) => { l.bindPopup(() => this.popup(f), { maxWidth: 260 }); l.on("click", () => this.select(f.properties.NAME)); } }).addTo(this.map);
       this.casing = L.geoJSON(null, { interactive: false }).addTo(this.map);
       this.outlines = L.geoJSON(null, { interactive: false }).addTo(this.map);
@@ -247,41 +245,57 @@
       this.key = key;
       this.el.querySelector("[data-k=measure]").value = key;
       this.map.closePopup();
-      this.renderImagePanel(); this.draw(); this.renderTable();
+      this.renderContextPanel(); this.draw(); this.renderTable();
     }
 
-    renderImagePanel() {
-      const check = (name, text) => `<label class="check"><input type="checkbox" data-k="${name}"><span>${text}</span></label>`;
+    renderContextPanel() {
+      const panel = this.el.querySelector(".tcontext");
       const groups = this.contextGroups().map(([name, rows]) => `<p class="small"><b>${esc(name)}</b></p>` + rows.map(([key, label]) =>
         `<label class="check"><input type="checkbox" data-point="${key}"><span>${esc(this.rowLabel(key, label))}</span></label>`).join("")).join("");
-      this.el.querySelector(".timage").innerHTML = `<label>Image title<input type="text" data-k="title"></label>
-        <fieldset class="olbox"><legend>Show in the image</legend>
-          ${check("map", "Map and legend")}${check("table", "Table for the variable you chose in step 2")}
-          ${check("question", "Your research question")}${check("intervals", "95% confidence intervals")}
-        </fieldset>
-        <fieldset class="olbox"><legend>Add other variables to the table (optional)</legend>
+      panel.innerHTML = `<p class="muted small">Tick the ones that help explain your map. They join your table and your image.</p>
+        <fieldset class="olbox" aria-label="Other variables for context">
           <label class="selall"><input type="checkbox" data-k="all-points"><span>Select all</span></label>
           ${groups}
-        </fieldset>
-        <button type="button" class="btn" data-k="save">Save image</button>
-        <p class="muted small" data-k="save-help" hidden>Tick the map, the table or at least one variable first.</p>`;
-      this.bindImage();
-    }
-
-    bindImage() {
-      const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
-      q("title").oninput = e => { this.image.title = e.target.value; };
-      ["map", "table", "question", "intervals"].forEach(key => q(key).onchange = e => { this.image[key] = e.target.checked; this.syncImage(); });
-      q("all-points").onchange = e => {
+        </fieldset>`;
+      panel.querySelector("[data-k=all-points]").onchange = e => {
         const kept = this.image.rows.filter(key => key === this.key);
         this.image.rows = e.target.checked ? [...kept, ...rowKeys(this.config).filter(key => key !== this.key)] : kept;
-        this.syncImage();
+        this.syncContext(); this.renderTable();
       };
       panel.querySelectorAll("[data-point]").forEach(box => box.onchange = () => {
         const key = box.dataset.point;
         this.image.rows = box.checked ? [...this.image.rows, key] : this.image.rows.filter(k => k !== key);
-        this.syncImage();
+        this.syncContext(); this.renderTable();
       });
+      this.syncContext();
+    }
+
+    syncContext() {
+      const panel = this.el.querySelector(".tcontext"), all = panel.querySelector("[data-k=all-points]");
+      panel.querySelectorAll("[data-point]").forEach(box => { box.checked = this.image.rows.includes(box.dataset.point); });
+      const { checked, indeterminate } = imageSelectAll(this.config, this.key, this.image.rows);
+      all.checked = checked; all.indeterminate = indeterminate;
+      this.syncImage();
+    }
+
+    resetContext() {
+      this.image.rows = [];
+      this.syncContext(); this.renderTable();
+    }
+
+    renderImagePanel() {
+      const check = (name, text) => `<label class="check"><input type="checkbox" data-k="${name}"><span>${text}</span></label>`;
+      const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
+      panel.innerHTML = `<label>Image title<input type="text" data-k="title"></label>
+        <fieldset class="olbox"><legend>Show in the image</legend>
+          ${check("map", "Map and legend")}${check("table", "Comparison table")}
+          ${check("question", "Your research question")}${check("intervals", "95% confidence intervals")}
+        </fieldset>
+        <p class="muted small" data-k="context-count"></p>
+        <button type="button" class="btn" data-k="save">Save image</button>
+        <p class="muted small" data-k="save-help" hidden>Tick the map or the comparison table first.</p>`;
+      q("title").oninput = e => { this.image.title = e.target.value; };
+      ["map", "table", "question", "intervals"].forEach(key => q(key).onchange = e => { this.image[key] = e.target.checked; this.syncImage(); });
       q("save").onclick = () => this.previewImage();
       this.syncImage();
     }
@@ -290,10 +304,11 @@
       const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
       q("title").value = this.image.title;
       ["map", "table", "question", "intervals"].forEach(key => { q(key).checked = this.image[key]; });
-      panel.querySelectorAll("[data-point]").forEach(box => { box.checked = this.image.rows.includes(box.dataset.point); });
-      const { checked, indeterminate } = imageSelectAll(this.config, this.key, this.image.rows);
-      q("all-points").checked = checked; q("all-points").indeterminate = indeterminate;
-      q("save").disabled = !canSaveImage(this.image, this.key); q("save-help").hidden = !q("save").disabled;
+      const count = contextRows(this.config, this.key, this.image.rows).length;
+      q("context-count").textContent = count === 1 ? "Your image also has the other variable you ticked." :
+        count ? `Your image also has the ${count} other variables you ticked.` :
+        "No other variables ticked yet.";
+      q("save").disabled = !canSaveImage(this.image); q("save-help").hidden = !q("save").disabled;
     }
 
     previewImage() {
@@ -323,7 +338,7 @@
         g.fillRect(x, y, 26, 18);
         if (outline) { g.strokeStyle = color; g.lineWidth = 3; g.strokeRect(x, y, 26, 18); }
       });
-      const { map, intervals, table } = this.image, rows = imageRows(this.config, this.key, this.image);
+      const { map, intervals } = this.image, rows = imageRows(this.config, this.key, this.image);
       let y = write(title, left, 43, width, font("bold", 29), 35);
       if (rq) y = write(`Research question: ${rq}`, left, y, width, font("italic", 17), 22) + 8;
 
@@ -381,8 +396,8 @@
           });
           y += headerHeight + padding;
           rows.forEach((key, index) => {
-            const main = table && index === 0;
-            if (!main && index === Number(table)) {
+            const main = index === 0;
+            if (index === 1) {
               rule(y);
               y = write("Other variables for context", left, y + 20, width, font("bold", 14), 18);
             }
@@ -514,7 +529,7 @@
         (this.cols.includes(HOME) ? "" : `<div><i class="sw" style="background:#fff;border:2px solid #1d2522"></i>${HOME}</div>`) + `<div class="lsrc">${this.classNote(count)}</div>`;
     }
 
-    /** Highlight one city or town on the map and in both tables. */
+    /** Highlight one city or town on the map and in the table. */
     select(name, toggle) {
       this.pick = toggle && this.pick === name ? null : name;
       this.draw(); this.markTable();
@@ -522,8 +537,8 @@
 
     markTable() {
       this.el.querySelectorAll(".ttable [data-col]").forEach(c => c.classList.toggle("on", c.dataset.col === this.pick));
-      const box = this.el.querySelector(".tcontext"), first = box.querySelector("th.on");
-      if (first && box.closest("details").open) box.scrollLeft += first.getBoundingClientRect().left - box.getBoundingClientRect().left - box.clientWidth / 2 + first.offsetWidth / 2;
+      const box = this.el.querySelector(".ttable"), first = box.querySelector("thead th.on");
+      if (first) box.scrollLeft += first.getBoundingClientRect().left - box.getBoundingClientRect().left - box.clientWidth / 2 + first.offsetWidth / 2;
     }
 
     add(name) { if (this.by[name] && !this.cols.includes(name)) { this.cols.push(name); if (this.pick === name) this.pick = null; this.draw(); this.renderTable(); this.zoomToCols(); } }
@@ -537,7 +552,6 @@
 
     resetSteps() {
       this.steps.forEach((step, i) => { step.open = i === 0; });
-      this.el.querySelector(".tcontext").closest("details").open = false;
     }
 
     resetCities() {
@@ -563,33 +577,26 @@
     }
 
     comparisonTable(cols) {
-      const key = this.key, field = this.doc.fields[key], ci = key !== "teen_rate", moe = !!field?.moe;
-      const heading = this.cols.includes(HOME) ? "Chelsea and its comparison cities" :
-        this.cols.length ? "Your comparison cities" : "Add Chelsea and your comparison cities in step 1.";
-      const head = `<tr><th scope="col">City or town</th><th scope="col">Value (${key === "teen_rate" ? "per 1,000" : "%"})</th>${ci ? '<th scope="col">95% confidence interval</th>' : ""}${moe ? '<th scope="col">Margin of error (±)</th>' : ""}</tr>`;
-      const body = cols.map(col => {
-        const [value, ...notes] = this.config.cell(field, col.props, key, col.isState);
-        const range = notes.find(note => note.startsWith("("));
-        const margin = moe && C().acsRange(field, col.props, key)?.moe;
-        return `<tr${col.isState ? "" : ` data-col="${esc(col.name)}"`}><th scope="row">${this.cityName(col)}</th><td>${esc(value)}${notes.includes("Not reliable") ? ' <span class="ci">Not reliable</span>' : ""}</td>${ci ? `<td>${esc(range || "–")}</td>` : ""}${moe ? `<td>${esc(margin || "–")}</td>` : ""}</tr>`;
-      }).join("");
-      return `<b>${esc(this.label(key))}</b><div class="muted small">${heading}</div>
-        <div class="tscroll ttable"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
-    }
-
-    contextTable(cols) {
-      const head = `<tr><th scope="col"></th>${cols.map(col => `<th scope="col"${col.isState ? "" : ` data-col="${esc(col.name)}"`}>${this.cityName(col)}</th>`).join("")}</tr>`;
-      const body = this.contextGroups().map(([title, rows]) =>
-        `<tr class="grp"><th colspan="${cols.length + 1}" scope="colgroup">${esc(title)}</th></tr>` + rows.map(([key, label]) =>
-          `<tr><th scope="row">${esc(this.rowLabel(key, label))}</th>${cols.map(col => `<td${col.isState ? "" : ` data-col="${esc(col.name)}"`}>${cell(this.config.cell(this.doc.fields[key], col.props, key, col.isState))}</td>`).join("")}</tr>`).join("")
-      ).join("");
-      return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+      const attr = col => col.isState ? "" : ` data-col="${esc(col.name)}"`;
+      const head = `<tr><th scope="col"><span class="sr">Variable</span></th>${cols.map(col => `<th scope="col"${attr(col)}>${this.cityName(col)}</th>`).join("")}</tr>`;
+      let hasIntervals = false;
+      const row = (key, main = false) => `<tr${main ? ' class="main"' : ""}><th scope="row">${esc(this.label(key))}</th>${cols.map(col => {
+        const parts = this.config.cell(this.doc.fields[key], col.props, key, col.isState);
+        if (parts.slice(1).some(p => p.startsWith("("))) hasIntervals = true;
+        return `<td${attr(col)}>${cell(parts)}</td>`;
+      }).join("")}</tr>`;
+      const other = contextRows(this.config, this.key, this.image.rows);
+      const body = row(this.key, true) + `<tr class="grp"><td colspan="${cols.length + 1}">${other.length ?
+        "<b>Other variables for context</b>" : '<span class="muted">Tick other variables in step 3 to add them here.</span>'}</td></tr>` +
+        other.map(key => row(key)).join("");
+      const heading = this.cols.length ? "" : '<div class="muted small">Add Chelsea and your comparison cities in step 1.</div>';
+      return `${heading}<div class="tscroll ttable"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>
+        ${hasIntervals ? `<p class="muted small">${INTERVAL_NOTE}</p>` : ""}`;
     }
 
     renderTable() {
       const cols = this.tableCities();
       this.el.querySelector(".tcomparison").innerHTML = this.comparisonTable(cols);
-      this.el.querySelector(".tcontext").innerHTML = this.contextTable(cols);
       this.el.querySelector(".chips").innerHTML = cols.filter(col => !col.isState).map(({ name, color }) =>
         `<span class="chip"><i class="tsw" style="border-color:${color}"></i>${esc(name)}<button type="button" data-rm="${esc(name)}" aria-label="Remove ${esc(name)}">×</button></span>`).join("");
       this.el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => this.remove(b.dataset.rm));
