@@ -112,14 +112,14 @@
 
   const rowKeys = config => config.groups.flatMap(([, rows]) => rows.map(([key]) => key));
   const INTERVAL_NOTE = "Numbers in parentheses are 95% confidence intervals.";
-  const imageDefaults = () => ({ title: "", map: true, table: true, question: true, intervals: true, rows: [] });
+  const imageDefaults = () => ({ title: "", map: true, table: true, question: true, intervals: true, rows: [], leaveOut: [] });
   const defaultImageTitle = (name, cols) => {
     const cities = cols.length === 1 ? cols[0] : cols.slice(0, -1).join(", ") + " and " + cols[cols.length - 1];
     return name.replace(/, %$/, "") + ": " + (cols.length ? cities : "Massachusetts cities and towns");
   };
   const canSaveImage = image => image.map || image.table;
   const contextRows = (config, key, rows) => rowKeys(config).filter(k => k !== key && rows.includes(k));
-  const imageRows = (config, key, image) => image.table ? [key, ...contextRows(config, key, image.rows)] : [];
+  const imageRows = (config, key, image) => image.table ? [key, ...contextRows(config, key, image.rows).filter(k => !image.leaveOut?.includes(k))] : [];
   function imageSelectAll(config, key, rows) {
     const other = rowKeys(config).filter(k => k !== key);
     return C().selectAllState(other.filter(k => !rows.includes(k)).length, other.length);
@@ -260,11 +260,13 @@
       panel.querySelector("[data-k=all-points]").onchange = e => {
         const kept = this.image.rows.filter(key => key === this.key);
         this.image.rows = e.target.checked ? [...kept, ...rowKeys(this.config).filter(key => key !== this.key)] : kept;
+        if (!e.target.checked) this.image.leaveOut = this.image.leaveOut.filter(key => key === this.key);
         this.syncContext(); this.renderTable();
       };
       panel.querySelectorAll("[data-point]").forEach(box => box.onchange = () => {
         const key = box.dataset.point;
         this.image.rows = box.checked ? [...this.image.rows, key] : this.image.rows.filter(k => k !== key);
+        if (!box.checked) this.image.leaveOut = this.image.leaveOut.filter(k => k !== key);
         this.syncContext(); this.renderTable();
       });
       this.syncContext();
@@ -279,7 +281,7 @@
     }
 
     resetContext() {
-      this.image.rows = [];
+      this.image.rows = []; this.image.leaveOut = [];
       this.syncContext(); this.renderTable();
     }
 
@@ -291,7 +293,7 @@
           ${check("map", "Map and legend")}${check("table", "Comparison table")}
           ${check("question", "Your research question")}${check("intervals", "95% confidence intervals")}
         </fieldset>
-        <p class="muted small" data-k="context-count"></p>
+        <div data-k="image-rows"></div>
         <button type="button" class="btn" data-k="save">Save image</button>
         <p class="muted small" data-k="save-help" hidden>Tick the map or the comparison table first.</p>`;
       q("title").oninput = e => { this.image.title = e.target.value; };
@@ -304,10 +306,17 @@
       const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
       q("title").value = this.image.title;
       ["map", "table", "question", "intervals"].forEach(key => { q(key).checked = this.image[key]; });
-      const count = contextRows(this.config, this.key, this.image.rows).length;
-      q("context-count").textContent = count === 1 ? "Your image also has the other variable you ticked." :
-        count ? `Your image also has the ${count} other variables you ticked.` :
-        "No other variables ticked yet.";
+      const list = q("image-rows"), keys = contextRows(this.config, this.key, this.image.rows);
+      const { table, leaveOut } = this.image;
+      list.innerHTML = keys.length ? `<fieldset class="olbox"><legend>Other variables in the image</legend>
+        ${keys.map(key => `<label class="check"><input type="checkbox" data-image-row="${esc(key)}"${leaveOut.includes(key) ? "" : " checked"}${table ? "" : " disabled"}><span>${esc(this.label(key))}</span></label>`).join("")}
+        <p class="muted small">${table ? "Untick any you want to leave out of the image. They stay in your table." :
+          "Tick the comparison table to include these."}</p>
+        </fieldset>` : '<p class="muted small">No other variables ticked yet.</p>';
+      list.querySelectorAll("[data-image-row]").forEach(box => box.onchange = () => {
+        const key = box.dataset.imageRow;
+        this.image.leaveOut = box.checked ? this.image.leaveOut.filter(k => k !== key) : [...this.image.leaveOut, key];
+      });
       q("save").disabled = !canSaveImage(this.image); q("save-help").hidden = !q("save").disabled;
     }
 
@@ -515,7 +524,8 @@
         this.casing.addLayer(L.geoJSON(f, { interactive: false, style: { fill: false, color: "#fff", weight: weight + 2 } }));
         this.outlines.addLayer(L.geoJSON(f, { interactive: false, style: { fill: false, color, weight, dashArray } }));
       };
-      if (!this.cols.includes(HOME) && this.pick !== HOME) outline(HOME, "#1d2522", 2.6);
+      const showHome = !this.cols.length && this.pick === null;
+      if (showHome) outline(HOME, "#1d2522", 2.6);
       this.cols.forEach((name, i) => { if (name !== this.pick) outline(name, cityColor(i), 3.5); });
       if (this.pick) {
         const ci = this.cols.indexOf(this.pick);
@@ -526,7 +536,7 @@
       this.legendEl.innerHTML = `<div class="lt">${esc(title)}</div>` + keys.map(([color, label]) =>
         `<div>${color === "hatch" ? '<i class="sw hatch"></i>' : `<i class="sw" style="background:${color}"></i>`}${esc(label)}</div>`).join("") +
         this.cols.map((name, i) => `<div><i class="sw" style="background:#fff;border:2.5px solid ${cityColor(i)}"></i>${esc(name)}</div>`).join("") +
-        (this.cols.includes(HOME) ? "" : `<div><i class="sw" style="background:#fff;border:2px solid #1d2522"></i>${HOME}</div>`) + `<div class="lsrc">${this.classNote(count)}</div>`;
+        (showHome ? `<div><i class="sw" style="background:#fff;border:2px solid #1d2522"></i>${HOME}</div>` : "") + `<div class="lsrc">${this.classNote(count)}</div>`;
     }
 
     /** Highlight one city or town on the map and in the table. */
