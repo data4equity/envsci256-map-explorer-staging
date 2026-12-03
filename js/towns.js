@@ -1,6 +1,5 @@
-/* Question D's "Cities and towns" tab (her approval 2026-11-18: "Use it, D approved"; placement "B, tabs").
-   The approved student note, a town map colored by teen birth rate or a housing layer, and a comparison table whose
-   columns are Chelsea, the towns a team adds, and Massachusetts. Wording is from Artifact WxVNXaEjpBMiTJ6T4qAGkA v6.
+/* The "Cities and towns" tab, first built for Question D (her approval 2026-11-18: "Use it, D approved"; placement "B, tabs").
+   Question D wording is from Artifact WxVNXaEjpBMiTJ6T4qAGkA v6.
    The pure functions at the top are exported for the Node tests; the TownArea class is the page. */
 (function (root) {
   const C = () => (typeof ExplorerCore !== "undefined" ? ExplorerCore : root.ExplorerCore);
@@ -47,31 +46,90 @@
   /** Quantile breaks, 5 classes, over the towns that have a value. */
   function townBreaks(features, key) { return C().breaks(features.map(f => f.properties[key]), "quantile", 5); }
 
+  /** Relative standard error, using the published 90% margin. */
+  function unreliable(field, props, key) {
+    const v = props && props[key];
+    return v == null || v === 0 || (props[field.moe] / 1.645) / v > 0.30;
+  }
+  function workCell(field, props, key) {
+    const parts = housingCell(field, props, key);
+    return unreliable(field, props, key) ? [...parts, "Not reliable"] : parts;
+  }
+
+  const CONFIGS = {
+    d: {
+      note: NOTE, defaultKey: "teen_rate", mapKeys: ["teen_rate", ...HOUSING], ramp: "Oranges",
+      groups: [
+        ["Teen births · Massachusetts Department of Public Health", [["teen_rate", TEEN_LABEL]]],
+        ["Housing · U.S. Census Bureau, American Community Survey", HOUSING.map(k => [k])],
+        ["Mental health and hardship · CDC PLACES (cities only)", PLACES_ROWS]
+      ],
+      label: (key, field) => key === "teen_rate" ? "Teen birth rate" : field.label.replace(/, %$/, "").replace(/ \(share of rented homes\)$/, ""),
+      cell: (field, props, key, isState) => key === "teen_rate" ? (isState ? [props.teen_rate.toFixed(1)] : teenCell(props)) :
+        field ? housingCell(field, props, key) : placesCell(props, key, isState),
+      breaks: townBreaks,
+      mapClass(p, key, field, br) {
+        const c = C().classOf(p[key], br);
+        return c < 0 && key === "teen_rate" && p.teen_status === "hidden" ? "hatch" : c;
+      },
+      legendTitle: (key, field) => key === "teen_rate" ? "Teen birth rate per 1,000 females aged 15 to 19, 2013–2022" : field.label,
+      legendMissing: key => key === "teen_rate" ? `<div><i class="sw hatch"></i>Hidden (1 to 4 births)</div><div><i class="sw" style="background:#c9cecc"></i>Not in the DPH file</div>` : `<div><i class="sw" style="background:#c9cecc"></i>No value</div>`,
+      summary: "The data in this tab: teen births, housing for each city or town, and CDC measures for cities"
+    },
+    b: {
+      note: {
+        title: "What is in this tab, and why it is not on the census tract map",
+        intro: "A new federal rule begins in January 2027. Many adults aged 19 to 64 who get MassHealth will have to show 80 hours a month of work or other approved activities, at least half-time school, or income of about $580 a month, unless they are exempt. No survey asks whether a person meets this rule, so this tab uses a proxy: a measure that stands in for something we cannot measure directly.",
+        items: [
+          ["The proxy:", " adults aged 19 to 64 who have Medicaid and did not work full-time, year-round. Full-time, year-round means 35 or more hours a week for 50 or more weeks, which is well past 80 hours a month. Adults with Medicaid who worked less than that could be affected."],
+          ["Why whole cities?", " In some census tracts, the survey reached too few people for a dependable number. A whole city includes more people, so the numbers are steadier."],
+          ["How to compare:", " compare these numbers city to city. Do not compare them with the “Census tracts” tab."]
+        ]
+      },
+      defaultKey: "pct_medicaid_not_ftyr", mapKeys: ["pct_medicaid_not_ftyr", "pct_medicaid_19_64", "pct_private_19_64"], ramp: "Purples",
+      groups: [
+        ["Could be affected by the work rule · adults 19 to 64", [
+          ["pct_medicaid_not_ftyr"], ["pct_medicaid_nowork", "– did not work in the past 12 months, %"],
+          ["pct_medicaid_parttime", "– worked less than full-time, year-round, %"]]],
+        ["Insurance before the rule · adults 19 to 64", [["pct_medicaid_19_64"], ["pct_private_19_64"], ["pct_uninsured_19_64"]]],
+        ["Possible barriers to keeping coverage · households", [["pct_limited_english"], ["pct_no_internet"]]]
+      ],
+      label: (key, field) => field.label.replace(/, %$/, ""),
+      cell: workCell,
+      breaks: (features, key, field) => townBreaks(features.filter(f => !unreliable(field, f.properties, key)), key),
+      mapClass: (p, key, field, br) => unreliable(field, p, key) ? "hatch" : C().classOf(p[key], br),
+      legendTitle: (key, field) => field.label.replace(/, %$/, "") + ", % of adults 19 to 64",
+      legendMissing: () => `<div><i class="sw hatch"></i>Estimate not reliable</div>`,
+      summary: "The data in this tab: who could be affected by the MassHealth work rule, insurance before the rule, and possible barriers to keeping coverage"
+    }
+  };
+
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const cell = parts => parts.map((p, i) => i ? `<br><span class="ci">${esc(p)}</span>` : esc(p)).join("");
 
   class TownArea {
-    /** doc: data/towns/question-d-towns.json; cards: [{ title, rows }] for this tab's "About these data". */
-    constructor(el, doc, cards, cardsHtml) {
-      this.el = el; this.doc = doc; this.cards = cards; this.cardsHtml = cardsHtml; this.key = "teen_rate"; this.cols = []; this.showState = false; this.pick = null;
+    /** doc: the question's town file; cards: [{ title, rows }] for this tab's "About these data". */
+    constructor(el, doc, cards, cardsHtml, config = CONFIGS.d) {
+      this.el = el; this.doc = doc; this.cards = cards; this.cardsHtml = cardsHtml; this.config = config; this.key = config.defaultKey; this.cols = []; this.showState = false; this.pick = null;
       this.by = Object.fromEntries(doc.features.map(f => [f.properties.NAME, f]));
       this.build();
     }
 
-    label(key) { return key === "teen_rate" ? "Teen birth rate" : this.doc.fields[key].label.replace(/, %$/, "").replace(/ \(share of rented homes\)$/, ""); }
+    label(key) { return this.config.label(key, this.doc.fields[key]); }
 
     build() {
+      const { note, mapKeys, summary } = this.config;
       const fold = this.cardsHtml ? this.cardsHtml(this.cards) : this.cards.map(c => `<div class="dcard"><h3>${esc(c.title)}</h3><table>${c.rows.map(([h, t]) => `<tr><th scope="row">${esc(h)}</th><td>${esc(t)}</td></tr>`).join("")}</table></div>`).join("");
-      this.el.innerHTML = `<div class="tnote"><p class="tnote-h">${esc(NOTE.title)}</p><p>${esc(NOTE.intro)}</p><ul>${NOTE.items.map(([b, r]) => `<li><b>${esc(b)}</b>${esc(r)}</li>`).join("")}</ul></div>
+      this.el.innerHTML = `<div class="tnote"><p class="tnote-h">${esc(note.title)}</p><p>${esc(note.intro)}</p><ul>${note.items.map(([b, r]) => `<li><b>${esc(b)}</b>${esc(r)}</li>`).join("")}</ul></div>
         <button type="button" class="btn ghost tstart" data-k="tstart">↺ Start over</button>
-        <label class="tby">Color the towns by<select data-k="by">${["teen_rate", ...HOUSING].map(k => `<option value="${k}">${esc(this.label(k))}</option>`).join("")}</select></label>
+        <label class="tby">Color the towns by<select data-k="by">${mapKeys.map(k => `<option value="${k}">${esc(this.label(k))}</option>`).join("")}</select></label>
         <div class="tmap" role="region" aria-label="Map of Massachusetts cities and towns"><div class="xlegend tlegend"></div></div>
         <h3 class="th">Your comparison table</h3>
         <p class="muted small">Each team adds its own comparison cities and towns. Numbers in brackets are 95% confidence intervals. Click a city or town on the map, or its name in the table, to highlight it in both.</p>
         <div class="tscroll ttable"></div>
         <label class="tadd"><span class="sr">Add a city or town to the table</span><select data-k="add"></select></label>
         <label class="check tstate"><input type="checkbox" data-k="state"> <span>Show the Massachusetts column</span></label>
-        <details class="about ttab"><summary><span class="tbtn"><span class="tbtn-open">▸ About these data</span><span class="tbtn-close">▾ Hide: About these data</span></span><span class="tsum">The data in this tab: teen births, housing for each city or town, and CDC measures for cities</span></summary><div class="dcards">${fold}</div></details>`;
+        <details class="about ttab"><summary><span class="tbtn"><span class="tbtn-open">▸ About these data</span><span class="tbtn-close">▾ Hide: About these data</span></span><span class="tsum">${esc(summary)}</span></summary><div class="dcards">${fold}</div></details>`;
       this.el.querySelector("[data-k=by]").onchange = e => { this.key = e.target.value; this.draw(); };
       this.el.querySelector("[data-k=tstart]").onclick = () => this.startOver();
       this.el.querySelector("[data-k=add]").onchange = e => { if (e.target.value) this.add(e.target.value); };
@@ -86,7 +144,7 @@
       // A click on a city or town also highlights its column in the comparison table (her ask 2026-11-20).
       this.layer = L.geoJSON(this.doc, { onEachFeature: (f, l) => { l.bindPopup(() => this.popup(f), { maxWidth: 260 }); l.on("click", () => this.select(f.properties.NAME)); } }).addTo(this.map);
       this.map.fitBounds(this.layer.getBounds(), { padding: [8, 8] });
-      // Hatching for towns whose teen count DPH hides: an SVG pattern in the map's own <svg>.
+      // Hatching for towns with hidden or unreliable estimates: an SVG pattern in the map's own <svg>.
       this.svg._container.insertAdjacentHTML("afterbegin", `<defs><pattern id="thatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ececec"/><line x1="0" y1="0" x2="0" y2="6" stroke="#b5b5b5" stroke-width="2"/></pattern></defs>`);
       this.map.on("popupopen", e => { const b = e.popup.getElement().querySelector("[data-addtown]"); if (b) b.onclick = () => { this.map.closePopup(); this.add(b.dataset.addtown); }; });
       this.draw(); this.renderTable();
@@ -95,17 +153,18 @@
     }
 
     popup(f) {
-      const p = f.properties, k = this.key, v = k === "teen_rate" ? teenCell(p) : housingCell(this.doc.fields[k], p, k);
+      const p = f.properties, k = this.key, v = this.config.cell(this.doc.fields[k], p, k);
       const inTable = this.cols.includes(p.NAME);
       return `<div class="pp"><div class="pph">${esc(p.NAME)}</div><div class="small">${esc(this.label(k))}: <b>${cell(v)}</b></div>
         <div class="row" style="margin-top:6px">${inTable ? `<span class="muted small">In your comparison table</span>` : `<button class="btn" type="button" data-addtown="${esc(p.NAME)}">Add to the comparison table</button>`}</div></div>`;
     }
 
     draw() {
-      const k = this.key, br = townBreaks(this.doc.features, k), pal = C().rampColors("Oranges", Math.max(1, br.length - 1));
+      const k = this.key, cfg = this.config, field = this.doc.fields[k], br = cfg.breaks(this.doc.features, k, field);
+      const pal = C().rampColors(cfg.ramp, Math.max(1, br.length - 1));
       this.layer.setStyle(f => {
-        const p = f.properties, c = C().classOf(p[k], br), home = p.NAME === HOME;
-        const fill = c >= 0 ? pal[c] : k === "teen_rate" && p.teen_status === "hidden" ? "url(#thatch)" : "#c9cecc";
+        const p = f.properties, c = cfg.mapClass(p, k, field, br), home = p.NAME === HOME;
+        const fill = c >= 0 ? pal[c] : c === "hatch" ? "url(#thatch)" : "#c9cecc";
         // A city in the table keeps its own color, thicker when highlighted (her ruling 2026-11-25: map and column match).
         const ci = this.cols.indexOf(p.NAME);
         if (ci >= 0) return { fillColor: fill, fillOpacity: c >= 0 ? 0.88 : 1, color: cityColor(ci), weight: p.NAME === this.pick ? 6 : 3.5, dashArray: null };
@@ -114,9 +173,9 @@
       });
       this.layer.eachLayer(l => { if (l.feature.properties.NAME === HOME || this.cols.includes(l.feature.properties.NAME)) l.bringToFront(); });
       this.layer.eachLayer(l => { if (l.feature.properties.NAME === this.pick) l.bringToFront(); });
-      const fmt = v => v.toFixed(1), title = k === "teen_rate" ? "Teen birth rate per 1,000 females aged 15 to 19, 2013–2022" : this.doc.fields[k].label;
+      const fmt = v => v.toFixed(1), title = cfg.legendTitle(k, field);
       this.legendEl.innerHTML = `<div class="lt">${esc(title)}</div>` + br.slice(1).map((v, i) => `<div><i class="sw" style="background:${pal[i]}"></i>${fmt(br[i])} – ${fmt(v)}</div>`).join("") +
-        (k === "teen_rate" ? `<div><i class="sw hatch"></i>Hidden (1 to 4 births)</div><div><i class="sw" style="background:#c9cecc"></i>Not in the DPH file</div>` : `<div><i class="sw" style="background:#c9cecc"></i>No value</div>`) +
+        cfg.legendMissing(k) +
         this.cols.map((name, i) => `<div><i class="sw" style="background:#fff;border:2.5px solid ${cityColor(i)}"></i>${esc(name)}</div>`).join("") +
         (this.cols.includes(HOME) ? "" : `<div><i class="sw" style="background:#fff;border:2px solid #1d2522"></i>${HOME}</div>`) + `<div class="lsrc">Quantiles, 5 classes</div>`;
     }
@@ -137,9 +196,9 @@
     add(name) { if (this.by[name] && !this.cols.includes(name)) { this.cols.push(name); if (this.pick === name) this.pick = null; this.draw(); this.renderTable(); this.zoomToCols(); } }
     remove(name) { this.cols = this.cols.filter(c => c !== name); if (this.pick === name) this.pick = null; this.draw(); this.renderTable(); this.zoomToCols(); }
 
-    /** Her ask 2026-11-25: back to how the tab opens: teen birth rate, no cities, all of Massachusetts. */
+    /** Her ask 2026-11-25: back to how the tab opens: the default measure, no cities, all of Massachusetts. */
     startOver() {
-      this.key = "teen_rate"; this.el.querySelector("[data-k=by]").value = this.key;
+      this.key = this.config.defaultKey; this.el.querySelector("[data-k=by]").value = this.key;
       this.cols = []; this.showState = false; this.pick = null; this.map.closePopup();
       this.draw(); this.renderTable(); this.map.fitBounds(this.layer.getBounds(), { padding: [8, 8] });
     }
@@ -156,12 +215,11 @@
       const head = `<tr><th scope="col"></th>${cols.map((p, i) => `<th scope="col" data-col="${esc(p.NAME)}"><i class="tsw" style="border-color:${cityColor(i)}"></i><span class="tpick" role="button" tabindex="0">${esc(p.NAME)}</span>${` <button type="button" class="xrm" data-rm="${esc(p.NAME)}" aria-label="Remove ${esc(p.NAME)}">×</button>`}</th>`).join("")}${withState ? `<th scope="col">Massachusetts</th>` : ""}</tr>`;
       const group = t => `<tr class="grp"><th colspan="${n}" scope="colgroup">${esc(t)}</th></tr>`;
       const row = (label, f, stateCells) => `<tr><th scope="row">${esc(label)}</th>${cols.map(p => `<td data-col="${esc(p.NAME)}">${cell(f(p))}</td>`).join("")}${withState ? `<td>${cell(stateCells)}</td>` : ""}</tr>`;
-      this.el.querySelector(".ttable").innerHTML = `<table><thead>${head}</thead><tbody>` +
-        group("Teen births · Massachusetts Department of Public Health") + row(TEEN_LABEL, teenCell, [st.teen_rate.toFixed(1)]) +
-        group("Housing · U.S. Census Bureau, American Community Survey") +
-        HOUSING.map(k => row(this.doc.fields[k].label, p => housingCell(this.doc.fields[k], p, k), housingCell(this.doc.fields[k], st, k))).join("") +
-        group("Mental health and hardship · CDC PLACES (cities only)") +
-        PLACES_ROWS.map(([id, label]) => row(label, p => placesCell(p, id), placesCell(null, id, true))).join("") + `</tbody></table>`;
+      const body = this.config.groups.map(([title, rows]) => group(title) + rows.map(([key, label]) => {
+        const field = this.doc.fields[key];
+        return row(label ?? field.label, p => this.config.cell(field, p, key), this.config.cell(field, st, key, true));
+      }).join("")).join("");
+      this.el.querySelector(".ttable").innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
       this.el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => this.remove(b.dataset.rm));
       this.el.querySelectorAll(".tpick").forEach(b => {
         const go = () => this.select(b.closest("th").dataset.col, true);
@@ -175,7 +233,7 @@
     }
   }
 
-  const api = { NOTE, TEEN_LABEL, PLACES_ROWS, CITY_COLORS, cityColor, housingCell, teenCell, placesCell, stateShown, townBreaks, TownArea };
+  const api = { NOTE, TEEN_LABEL, PLACES_ROWS, CITY_COLORS, cityColor, housingCell, teenCell, placesCell, stateShown, townBreaks, TownArea, CONFIGS };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TownArea = api;
 })(typeof self !== "undefined" ? self : this);
