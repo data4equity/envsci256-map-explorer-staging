@@ -129,6 +129,7 @@
     if (townArea) { townArea.map.remove(); townArea = null; }
     const team = teamShown, text = q.townText, why = document.querySelector("[data-t=why2]");
     const tabs = [...bar.querySelectorAll("[data-scale]")], lines = document.querySelectorAll("[data-scaleline]");
+    const tractNote = document.querySelector("[data-save=tracts]"), townNote = document.querySelector("[data-save=towns]");
     towns.innerHTML = ""; bar.hidden = !q.towns; why.hidden = !q.towns || !!text;
     tabs.forEach(b => {
       const sub = b.querySelector(".st-s");
@@ -149,6 +150,7 @@
     const pick = scale => {
       tabs.forEach(b => b.setAttribute("aria-selected", String(b.dataset.scale === scale)));
       tracts.hidden = scale !== "tracts"; towns.hidden = scale !== "towns";
+      tractNote.hidden = tracts.hidden; townNote.hidden = towns.hidden;
       lines.forEach(p => { p.hidden = !q.towns || p.dataset.scaleline !== scale || (!!text && scale === "tracts"); });
       if (scale === "tracts") { if (teamExplorer) teamExplorer.map.invalidateSize(); return; }
       if (!q.towns || loading) return;

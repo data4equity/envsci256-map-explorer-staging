@@ -3,13 +3,15 @@
    The pure functions at the top are exported for the Node tests; the TownArea class is the page. */
 (function (root) {
   const C = () => (typeof ExplorerCore !== "undefined" ? ExplorerCore : root.ExplorerCore);
+  const ONE_VARIABLE = ["One variable at a time:", " choose a variable in step 2, and the map and the comparison table show it for your cities. The other variables are context, below the table."];
   const NOTE = {
-    title: "What is in this tab, and why some of it is not on a map",
+    title: "What is in this tab, and why some of it is not in the “Census tracts” tab",
     intro: "The “Census tracts” tab shows census tracts. Each tract is a stand-in (proxy) for a neighborhood within a city. Some data for Question D are published only for whole cities and towns, so they are in this tab instead. Compare these numbers city with city, or with the state. Do not compare them with the “Census tracts” tab.",
     items: [
-      ["Teen birth rate", ", from the Massachusetts Department of Public Health. Published for every city and town, but not for census tracts. That is why it is not in the “Census tracts” tab. It appears on the town map further down this page."],
-      ["Crowded homes and age of homes", ", from the U.S. Census Bureau. The same numbers as the “Census tracts” tab, added up for each whole city or town. Shown in the comparison table further down this page."],
-      ["Depression, mental distress, loneliness, lack of support, housing insecurity and utility shut-off threat", ", from the Centers for Disease Control and Prevention (CDC). CDC publishes these for 58 Massachusetts cities, Chelsea among them, but not for the other 293 towns. A map would leave most of the state blank, so these numbers are only in the table. If you add a town CDC does not cover, its column says “Not published by CDC.”"]
+      ["Teen birth rate", ", from the Massachusetts Department of Public Health. Published for every city and town, but not for census tracts. That is why it is not in the “Census tracts” tab."],
+      ["Crowded homes and age of homes", ", from the U.S. Census Bureau. The same numbers as the “Census tracts” tab, added up for each whole city or town."],
+      ["Depression, mental distress, loneliness, lack of support, housing insecurity and utility shut-off threat", ", from the Centers for Disease Control and Prevention (CDC). CDC publishes these for 58 Massachusetts cities, Chelsea among them, but not for the other 293 towns. On the map, the towns CDC does not cover are grey. If you add one to your table, it says “Not published by CDC.”"],
+      ONE_VARIABLE
     ]
   };
   const TEEN_LABEL = "Teen birth rate per 1,000, 2013–2022";
@@ -39,12 +41,15 @@
     const v = props && props.places && props.places[id];
     return v ? [v[0].toFixed(1), `(${v[1].toFixed(1)}, ${v[2].toFixed(1)})`] : ["Not published by CDC"];
   }
-  /** Her ask 2026-11-25: the Massachusetts column shows on its own before any city is added, and after that only
-      when the student ticks "Show the Massachusetts column". */
+  /** Show Massachusetts on its own at first, then only when the student asks for it. */
   function stateShown(cols, showState) { return !cols.length || !!showState; }
 
   /** Quantile breaks, 5 classes, over the towns that have a value. */
-  function townBreaks(features, key) { return C().breaks(features.map(f => f.properties[key]), "quantile", 5); }
+  const townValue = (props, key) => PLACES_ROWS.some(([id]) => id === key) ? props.places?.[key]?.[0] : props[key];
+  function townBreaks(features, key) {
+    const br = C().breaks(features.map(f => townValue(f.properties, key)), "quantile", 5);
+    return br[0] === br[br.length - 1] ? br : [...new Set(br)];
+  }
 
   /** Relative standard error, using the published 90% margin. */
   function unreliable(field, props, key) {
@@ -58,22 +63,23 @@
 
   const CONFIGS = {
     d: {
-      note: NOTE, defaultKey: "teen_rate", ramp: "Oranges", imageTitle: "Teen birth rate, housing and mental health",
+      note: NOTE, defaultKey: "teen_rate", ramp: "Oranges",
       groups: [
         ["Teen births · Massachusetts Department of Public Health", [["teen_rate", TEEN_LABEL]]],
         ["Housing · U.S. Census Bureau, American Community Survey", HOUSING.map(k => [k])],
         ["Mental health and hardship · CDC PLACES (cities only)", PLACES_ROWS]
       ],
-      label: () => "Teen birth rate",
       cell: (field, props, key, isState) => key === "teen_rate" ? (isState ? [props.teen_rate.toFixed(1)] : teenCell(props)) :
         field ? housingCell(field, props, key) : placesCell(props, key, isState),
       breaks: townBreaks,
       mapClass(p, key, field, br) {
-        const c = C().classOf(p[key], br);
-        return c < 0 && p.teen_status === "hidden" ? "hatch" : c;
+        const c = C().classOf(townValue(p, key), br);
+        return c < 0 && key === "teen_rate" && p.teen_status === "hidden" ? "hatch" : c;
       },
-      legendTitle: () => "Teen birth rate per 1,000 females aged 15 to 19, 2013–2022",
-      legendMissing: [["hatch", "Hidden (1 to 4 births)"], ["#c9cecc", "Not in the DPH file"]],
+      legendTitle: (key, field, label) => key === "teen_rate" ? "Teen birth rate per 1,000 females aged 15 to 19, 2013–2022" :
+        field ? label : label + ", 2023",
+      legendMissing: (key, field) => key === "teen_rate" ?
+        [["hatch", "Hidden (1 to 4 births)"], ["#c9cecc", "Not in the DPH file"]] : [["#c9cecc", field ? "No value" : "Not published by CDC"]],
       summary: "The data in this tab: teen births, housing for each city or town, and CDC measures for cities"
     },
     b: {
@@ -83,44 +89,49 @@
         items: [
           ["The proxy:", " adults aged 19 to 64 who have Medicaid and did not work full-time, year-round. Full-time, year-round means 35 or more hours a week for 50 or more weeks, which is well past 80 hours a month. Adults with Medicaid who worked less than that could be affected."],
           ["Why whole cities?", " In some census tracts, the survey reached too few people for a dependable number. A whole city includes more people, so the numbers are steadier."],
-          ["How to compare:", " compare these numbers city to city. Do not compare them with the “Census tracts” tab."]
+          ["How to compare:", " compare these numbers city to city. Do not compare them with the “Census tracts” tab."],
+          ONE_VARIABLE
         ]
       },
-      defaultKey: "pct_medicaid_not_ftyr", ramp: "Purples", imageTitle: "Adults who could be affected by the MassHealth work rule",
+      defaultKey: "pct_medicaid_not_ftyr", ramp: "Purples",
       groups: [
         ["Could be affected by the work rule · adults 19 to 64", [
           ["pct_medicaid_not_ftyr"], ["pct_medicaid_nowork"], ["pct_medicaid_parttime"]]],
         ["Insurance before the rule · adults 19 to 64", [["pct_medicaid_19_64"], ["pct_private_19_64"], ["pct_uninsured_19_64"]]],
         ["Possible barriers to keeping coverage · households", [["pct_limited_english"], ["pct_no_internet"]]]
       ],
-      label: (key, field) => field.label.replace(/, %$/, ""),
       cell: workCell,
       breaks: (features, key, field) => townBreaks(features.filter(f => !unreliable(field, f.properties, key)), key),
       mapClass: (p, key, field, br) => unreliable(field, p, key) ? "hatch" : C().classOf(p[key], br),
-      legendTitle: (key, field) => field.label.replace(/, %$/, "") + ", % of adults 19 to 64",
-      legendMissing: [["hatch", "Estimate not reliable"]],
+      legendTitle: (key, field) => key === "pct_limited_english" ? "Limited English-speaking households, %" :
+        key === "pct_no_internet" ? "No internet access at home, % of households" : field.label.replace(/, %$/, "") + ", % of adults 19 to 64",
+      legendMissing: () => [["hatch", "Estimate not reliable"]],
       summary: "The data in this tab: who could be affected by the MassHealth work rule, insurance before the rule, and possible barriers to keeping coverage"
     }
   };
 
   const rowKeys = config => config.groups.flatMap(([, rows]) => rows.map(([key]) => key));
-  const imageDefaults = config => ({ title: "", map: true, question: true, intervals: true, rows: [config.groups[0][1][0][0]] });
-  const defaultImageTitle = (config, cols) => {
-    if (!cols.length) return config.imageTitle;
+  const INTERVAL_NOTE = "Numbers in parentheses are 95% confidence intervals.";
+  const imageDefaults = () => ({ title: "", map: true, table: true, question: true, intervals: true, rows: [] });
+  const defaultImageTitle = (name, cols) => {
     const cities = cols.length === 1 ? cols[0] : cols.slice(0, -1).join(", ") + " and " + cols[cols.length - 1];
-    return config.imageTitle + ": " + cities;
+    return name.replace(/, %$/, "") + ": " + (cols.length ? cities : "Massachusetts cities and towns");
   };
-  const canSaveImage = image => image.map || image.rows.length > 0;
-  function imageSelectAll(config, rows) {
-    const total = rowKeys(config).length;
-    return C().selectAllState(total - rows.length, total);
+  const canSaveImage = (image, key) => image.map || image.table || image.rows.some(k => k !== key);
+  const imageRows = (config, key, image) => [
+    ...(image.table ? [key] : []), ...rowKeys(config).filter(k => k !== key && image.rows.includes(k))
+  ];
+  function imageSelectAll(config, key, rows) {
+    const other = rowKeys(config).filter(k => k !== key);
+    return C().selectAllState(other.filter(k => !rows.includes(k)).length, other.length);
   }
-  function imageSources(config, map, rows) {
+  function imageSources(config, key, map, rows) {
     const acs = "U.S. Census Bureau, American Community Survey ";
-    const parts = config === CONFIGS.b ? [(map || rows.length) && acs + "2020–2024"] : [
-      rows.some(key => HOUSING.includes(key)) && acs + "2019–2023",
-      (map || rows.includes("teen_rate")) && "Massachusetts Department of Public Health, 2013–2022",
-      PLACES_ROWS.some(([key]) => rows.includes(key)) && "CDC PLACES 2025"
+    const keys = map ? [key, ...rows] : rows;
+    const parts = config === CONFIGS.b ? [keys.length && acs + "2020–2024"] : [
+      keys.some(k => HOUSING.includes(k)) && acs + "2019–2023",
+      keys.includes("teen_rate") && "Massachusetts Department of Public Health, 2013–2022",
+      PLACES_ROWS.some(([k]) => keys.includes(k)) && "CDC PLACES 2025"
     ];
     const used = parts.filter(Boolean);
     return !used.length ? "" : used.length === 1 ? `Source: ${used[0]}.` : C().sourceLine(used);
@@ -147,29 +158,60 @@
   class TownArea {
     /** doc: the question's town file; cards: [{ title, rows }] for this tab's "About these data". */
     constructor(el, doc, cards, cardsHtml, config = CONFIGS.d) {
-      this.el = el; this.doc = doc; this.cards = cards; this.cardsHtml = cardsHtml; this.config = config; this.ramp = config.ramp; this.image = imageDefaults(config); this.cols = []; this.showState = false; this.pick = null;
+      this.el = el; this.doc = doc; this.cards = cards; this.cardsHtml = cardsHtml; this.config = config; this.key = config.defaultKey; this.ramp = config.ramp; this.image = imageDefaults(); this.cols = []; this.showState = false; this.pick = null;
       this.by = Object.fromEntries(doc.features.map(f => [f.properties.NAME, f]));
       this.build();
     }
 
-    label(key) { return this.config.label(key, this.doc.fields[key]); }
+    label(key) { return this.rowLabel(...this.config.groups.flatMap(([, rows]) => rows).find(([k]) => k === key)); }
 
     build() {
       const { note, summary } = this.config;
       const fold = this.cardsHtml ? this.cardsHtml(this.cards) : this.cards.map(c => `<div class="dcard"><h3>${esc(c.title)}</h3><table>${c.rows.map(([h, t]) => `<tr><th scope="row">${esc(h)}</th><td>${esc(t)}</td></tr>`).join("")}</table></div>`).join("");
       this.el.innerHTML = `<div class="tnote"><p class="tnote-h">${esc(note.title)}</p><p>${esc(note.intro)}</p><ul>${note.items.map(([b, r]) => `<li><b>${esc(b)}</b>${esc(r)}</li>`).join("")}</ul></div>
-        <button type="button" class="btn ghost tstart" data-k="tstart">↺ Start over</button>
-        <div><div class="lbl" id="town-map-colors">Map colors</div><div class="ramps" role="group" aria-labelledby="town-map-colors">${Object.keys(C().RAMPS).map(r => `<button type="button" data-r="${r}" aria-pressed="${r === this.ramp}" aria-label="${r}">${C().rampColors(r, 5).map(c => `<i style="background:${c}"></i>`).join("")}</button>`).join("")}</div></div>
-        <div class="tmap" role="region" aria-label="Map of Massachusetts cities and towns"><div class="xlegend tlegend"></div></div>
+        <div class="xp">
+          <div class="xpanel">
+            <button type="button" class="btn ghost startover" data-k="tstart">↺ Start over</button>
+            <details open><summary><span class="num">1</span> Choose your cities<button type="button" class="rlink" data-reset="cities">Reset</button></summary>
+              <div class="ctl">
+                <div class="chips"></div>
+                <label><span class="sr">Add a comparison city</span><select data-k="add"></select></label>
+                <label class="check tstate"><input type="checkbox" data-k="state"> <span>Show Massachusetts in the table</span></label>
+              </div>
+            </details>
+            <details><summary><span class="num">2</span> Choose one variable<button type="button" class="rlink" data-reset="variable">Reset</button></summary>
+              <div class="ctl">
+                <label>Color the towns by<select data-k="measure">${this.measureOptions()}</select></label>
+                <div><div class="lbl" id="town-map-colors">Map colors</div><div class="ramps" role="group" aria-labelledby="town-map-colors">${Object.keys(C().RAMPS).map(r => `<button type="button" data-r="${r}" aria-pressed="${r === this.ramp}" aria-label="${r}">${C().rampColors(r, 5).map(c => `<i style="background:${c}"></i>`).join("")}</button>`).join("")}</div></div>
+              </div>
+            </details>
+            <details><summary><span class="num">3</span> Save your image</summary><div class="ctl timage"></div></details>
+          </div>
+          <div class="xmapcol">
+            <div class="xmap tmap" role="region" aria-label="Map of Massachusetts cities and towns"></div>
+            <aside class="xstrip"><div class="xlegend tlegend"></div></aside>
+          </div>
+        </div>
         <h3 class="th">Your comparison table</h3>
-        <p class="muted small">Each team adds its own comparison cities and towns. Numbers in brackets are 95% confidence intervals. Click a city or town on the map, or its name in the table, to highlight it in both.</p>
-        <div class="tscroll ttable"></div>
-        <label class="tadd"><span class="sr">Add a city or town to the table</span><select data-k="add"></select></label>
-        <label class="check tstate"><input type="checkbox" data-k="state"> <span>Show the Massachusetts column</span></label>
-        ${this.imagePanel()}
+        <div class="tcomparison"></div>
+        <p class="muted small">Add your comparison cities and towns in step 1. Click a city or town on the map, or its name in the table, to highlight it in both.</p>
+        <details class="about ttab"><summary><span class="tbtn"><span class="tbtn-open">▸ Other variables for context</span><span class="tbtn-close">▾ Hide: Other variables for context</span></span><span class="tsum">The other variables in this tab, for the same cities and towns</span></summary>
+          <div class="tscroll ttable tcontext"></div><p class="muted small">${INTERVAL_NOTE}</p>
+        </details>
         <details class="about ttab"><summary><span class="tbtn"><span class="tbtn-open">▸ About these data</span><span class="tbtn-close">▾ Hide: About these data</span></span><span class="tsum">${esc(summary)}</span></summary><div class="dcards">${fold}</div></details>`;
       this.el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { this.ramp = b.dataset.r; this.draw(); });
-      this.bindImage();
+      this.renderImagePanel();
+      this.steps = [...this.el.querySelectorAll(".xpanel details")];
+      this.steps.forEach(step => {
+        step.querySelector("summary").onclick = e => {
+          e.preventDefault();
+          const open = !step.open;
+          this.steps.forEach(d => { d.open = d === step && open; });
+        };
+      });
+      this.el.querySelector("[data-reset=cities]").onclick = e => { e.preventDefault(); e.stopPropagation(); this.resetCities(); };
+      this.el.querySelector("[data-reset=variable]").onclick = e => { e.preventDefault(); e.stopPropagation(); this.ramp = this.config.ramp; this.chooseVariable(this.config.defaultKey); };
+      this.el.querySelector("[data-k=measure]").onchange = e => this.chooseVariable(e.target.value);
       this.el.querySelector("[data-k=tstart]").onclick = () => this.startOver();
       this.el.querySelector("[data-k=add]").onchange = e => { if (e.target.value) this.add(e.target.value); };
       this.el.querySelector("[data-k=state]").onchange = e => { this.showState = e.target.checked; this.renderTable(); };
@@ -179,8 +221,7 @@
       this.map = L.map(mapEl, { renderer: this.svg, zoomSnap: 0.25 });
       L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
         { maxZoom: 16, attribution: "Basemap: Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community" }).addTo(this.map);
-      L.DomEvent.disableClickPropagation(this.legendEl); L.DomEvent.disableScrollPropagation(this.legendEl);
-      // A click on a city or town also highlights its column in the comparison table (her ask 2026-11-20).
+      // A click on a city or town also highlights it in both tables (her ask 2026-11-20).
       this.layer = L.geoJSON(this.doc, { onEachFeature: (f, l) => { l.bindPopup(() => this.popup(f), { maxWidth: 260 }); l.on("click", () => this.select(f.properties.NAME)); } }).addTo(this.map);
       this.casing = L.geoJSON(null, { interactive: false }).addTo(this.map);
       this.outlines = L.geoJSON(null, { interactive: false }).addTo(this.map);
@@ -195,31 +236,49 @@
 
     rowLabel(key, label) { return label ?? this.doc.fields[key].label; }
 
-    imagePanel() {
+    measureOptions() {
+      return this.config.groups.map(([name, rows]) => `<optgroup label="${esc(name)}">${rows.map(([key, label]) =>
+        `<option value="${key}"${key === this.key ? " selected" : ""}>${esc(this.rowLabel(key, label))}</option>`).join("")}</optgroup>`).join("");
+    }
+
+    contextGroups() {
+      return this.config.groups.map(([name, rows]) => [name, rows.filter(([key]) => key !== this.key)]).filter(([, rows]) => rows.length);
+    }
+
+    chooseVariable(key) {
+      this.key = key;
+      this.el.querySelector("[data-k=measure]").value = key;
+      this.map.closePopup();
+      this.renderImagePanel(); this.draw(); this.renderTable();
+    }
+
+    renderImagePanel() {
       const check = (name, text) => `<label class="check"><input type="checkbox" data-k="${name}"><span>${text}</span></label>`;
-      const groups = this.config.groups.map(([name, rows]) => `<p class="small"><b>${esc(name)}</b></p>` + rows.map(([key, label]) =>
+      const groups = this.contextGroups().map(([name, rows]) => `<p class="small"><b>${esc(name)}</b></p>` + rows.map(([key, label]) =>
         `<label class="check"><input type="checkbox" data-point="${key}"><span>${esc(this.rowLabel(key, label))}</span></label>`).join("")).join("");
-      return `<section class="card timage ctl">
-        <h3>Save an image</h3>
-        <p>Choose what goes in your image. It uses the cities and towns in your comparison table.</p>
-        <label>Image title<input type="text" data-k="title"></label>
+      this.el.querySelector(".timage").innerHTML = `<label>Image title<input type="text" data-k="title"></label>
         <fieldset class="olbox"><legend>Show in the image</legend>
-          ${check("map", "Map and legend")}${check("question", "Your research question")}${check("intervals", "95% confidence intervals")}
+          ${check("map", "Map and legend")}${check("table", "Table for the variable you chose in step 2")}
+          ${check("question", "Your research question")}${check("intervals", "95% confidence intervals")}
         </fieldset>
-        <fieldset class="olbox"><legend>Data points</legend>
+        <fieldset class="olbox"><legend>Add other variables to the table (optional)</legend>
           <label class="selall"><input type="checkbox" data-k="all-points"><span>Select all</span></label>
           ${groups}
         </fieldset>
         <button type="button" class="btn" data-k="save">Save image</button>
-        <p class="muted small" data-k="save-help" hidden>Tick the map or at least one data point first.</p>
-      </section>`;
+        <p class="muted small" data-k="save-help" hidden>Tick the map, the table or at least one variable first.</p>`;
+      this.bindImage();
     }
 
     bindImage() {
       const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
       q("title").oninput = e => { this.image.title = e.target.value; };
-      ["map", "question", "intervals"].forEach(key => q(key).onchange = e => { this.image[key] = e.target.checked; this.syncImage(); });
-      q("all-points").onchange = e => { this.image.rows = e.target.checked ? rowKeys(this.config) : []; this.syncImage(); };
+      ["map", "table", "question", "intervals"].forEach(key => q(key).onchange = e => { this.image[key] = e.target.checked; this.syncImage(); });
+      q("all-points").onchange = e => {
+        const kept = this.image.rows.filter(key => key === this.key);
+        this.image.rows = e.target.checked ? [...kept, ...rowKeys(this.config).filter(key => key !== this.key)] : kept;
+        this.syncImage();
+      };
       panel.querySelectorAll("[data-point]").forEach(box => box.onchange = () => {
         const key = box.dataset.point;
         this.image.rows = box.checked ? [...this.image.rows, key] : this.image.rows.filter(k => k !== key);
@@ -232,16 +291,16 @@
     syncImage() {
       const panel = this.el.querySelector(".timage"), q = key => panel.querySelector(`[data-k=${key}]`);
       q("title").value = this.image.title;
-      ["map", "question", "intervals"].forEach(key => { q(key).checked = this.image[key]; });
+      ["map", "table", "question", "intervals"].forEach(key => { q(key).checked = this.image[key]; });
       panel.querySelectorAll("[data-point]").forEach(box => { box.checked = this.image.rows.includes(box.dataset.point); });
-      const { checked, indeterminate } = imageSelectAll(this.config, this.image.rows);
+      const { checked, indeterminate } = imageSelectAll(this.config, this.key, this.image.rows);
       q("all-points").checked = checked; q("all-points").indeterminate = indeterminate;
-      q("save").disabled = !canSaveImage(this.image); q("save-help").hidden = !q("save").disabled;
+      q("save").disabled = !canSaveImage(this.image, this.key); q("save-help").hidden = !q("save").disabled;
     }
 
     previewImage() {
       const { previewImage, saveImage } = root.ExplorerImage;
-      const title = this.image.title.trim() || defaultImageTitle(this.config, this.cols);
+      const title = this.image.title.trim() || defaultImageTitle(this.label(this.key), this.cols);
       const rq = this.image.question ? (document.querySelector("#tp-rq")?.value || "").trim() : "";
       previewImage(this.renderImage(title, rq), "town-image-preview", "Check your image before you save it",
         "Preview of the saved image", cv => saveImage(cv, title));
@@ -266,13 +325,13 @@
         g.fillRect(x, y, 26, 18);
         if (outline) { g.strokeStyle = color; g.lineWidth = 3; g.strokeRect(x, y, 26, 18); }
       });
-      const { map, intervals, rows } = this.image;
+      const { map, intervals, table } = this.image, rows = imageRows(this.config, this.key, this.image);
       let y = write(title, left, 43, width, font("bold", 29), 35);
       if (rq) y = write(`Research question: ${rq}`, left, y, width, font("italic", 17), 22) + 8;
 
       let hatch;
       if (map) {
-        const { fill, title, keys } = this.mapColors();
+        const { fill, title, keys, count } = this.mapColors();
         const box = [left, y - 10, 740, 600], x = left + 762, legendWidth = W - left - x;
         paint.push(() => {
           hatch = townHatch(g);
@@ -287,15 +346,13 @@
           swatch(x, ly - 14, cityColor(i), true);
           ly = write(name, x + 36, ly, legendWidth - 36, font("", 15), 19) + 8;
         });
-        ly = write("Quantiles, 5 classes", x, ly, legendWidth, font("", 13), 18);
+        ly = write(this.classNote(count), x, ly, legendWidth, font("", 13), 18);
         y = Math.max(box[1] + box[3], ly) + 38;
       }
 
       let hasIntervals = false;
       if (rows.length) {
-        const cols = this.cols.map((name, i) => ({ name, color: cityColor(i), props: this.by[name].properties }));
-        if (stateShown(this.cols, this.showState)) cols.push({ name: "Massachusetts", props: this.doc.state, isState: true });
-        y = write("Comparison table", left, y, width, font("bold", 21), 26) + 5;
+        const cols = this.tableCities();
         const labelWidth = 270, gap = 12;
         tableBlocks(cols).forEach(block => {
           const colWidth = (width - labelWidth) / block.length;
@@ -306,32 +363,35 @@
             if (color) swatch(x, y - 13, color, true);
             return write(name, x + offset, y, colWidth - gap - offset, font("bold", 15), 19);
           })) + 5;
-          this.config.groups.forEach(([name, points]) => {
-            const shown = points.filter(([key]) => rows.includes(key));
-            if (!shown.length) return;
-            rule(y - 15);
-            y = write(name, left, y + 5, width, font("bold", 14), 18) + 5;
-            shown.forEach(([key, label]) => {
-              const field = this.doc.fields[key], bottom = write(this.rowLabel(key, label), left, y, labelWidth - gap, font("", 15), 19);
-              y = Math.max(bottom, ...block.map(({ props, isState }, i) => {
-                const [value, ...notes] = this.config.cell(field, props, key, isState);
-                const x = colX(i), w = colWidth - gap;
-                let cy = write(value, x, y, w, font("bold", 15), 19);
-                notes.forEach(note => {
-                  const ci = note.startsWith("(");
-                  if (ci && !intervals) return;
-                  if (ci) hasIntervals = true;
-                  cy = write(note, x, cy, w, font("", 13), 17);
-                });
-                return cy;
-              })) + 7;
-            });
+          rows.forEach((key, index) => {
+            const main = table && index === 0;
+            if (!main && index === Number(table)) {
+              rule(y - 15);
+              y = write("Other variables for context", left, y + 5, width, font("bold", 14), 18) + 5;
+            }
+            const top = y - 15;
+            let end;
+            if (main) paint.push(() => { g.fillStyle = "#f1f3f2"; g.fillRect(left, top, width, end - top - 15); });
+            const field = this.doc.fields[key], bottom = write(this.label(key), left, y, labelWidth - gap, font(main ? "bold" : "", 15), 19);
+            end = Math.max(bottom, ...block.map(({ props, isState }, i) => {
+              const [value, ...notes] = this.config.cell(field, props, key, isState);
+              const x = colX(i), w = colWidth - gap;
+              let cy = write(value, x, y, w, font(main ? "bold" : "", 15), 19);
+              notes.forEach(note => {
+                const ci = note.startsWith("(");
+                if (ci && !intervals) return;
+                if (ci) hasIntervals = true;
+                cy = write(note, x, cy, w, font("", 13), 17);
+              });
+              return cy;
+            })) + 7;
+            y = end;
           });
           y += 12;
         });
       }
-      if (hasIntervals) y = write("Numbers in brackets are 95% confidence intervals.", left, y, width, font("", 13), 18, "#444");
-      y = write(imageSources(this.config, map, rows), left, y, width, font("", 13), 18, "#444");
+      if (hasIntervals) y = write(INTERVAL_NOTE, left, y, width, font("", 13), 18, "#444");
+      y = write(imageSources(this.config, this.key, map, rows), left, y, width, font("", 13), 18, "#444");
       cv.width = W; cv.height = y + 12;
       g.fillStyle = "#fff"; g.fillRect(0, 0, W, cv.height);
       paint.forEach(draw => draw());
@@ -380,14 +440,14 @@
     }
 
     popup(f) {
-      const p = f.properties, k = this.config.defaultKey, v = this.config.cell(this.doc.fields[k], p, k);
+      const p = f.properties, k = this.key, v = this.config.cell(this.doc.fields[k], p, k);
       const inTable = this.cols.includes(p.NAME);
       return `<div class="pp"><div class="pph">${esc(p.NAME)}</div><div class="small">${esc(this.label(k))}: <b>${cell(v)}</b></div>
         <div class="row" style="margin-top:6px">${inTable ? `<span class="muted small">In your comparison table</span>` : `<button class="btn" type="button" data-addtown="${esc(p.NAME)}">Add to the comparison table</button>`}</div></div>`;
     }
 
     mapColors() {
-      const cfg = this.config, k = cfg.defaultKey, field = this.doc.fields[k], br = cfg.breaks(this.doc.features, k, field);
+      const cfg = this.config, k = this.key, field = this.doc.fields[k], br = cfg.breaks(this.doc.features, k, field);
       const pal = C().rampColors(this.ramp, Math.max(1, br.length - 1));
       const fill = f => {
         const c = cfg.mapClass(f.properties, k, field, br);
@@ -395,11 +455,13 @@
       };
       const fmt = v => v.toFixed(1);
       const classes = br.slice(1).map((v, i) => [pal[i], `${fmt(br[i])} – ${fmt(v)}`]);
-      return { fill, title: cfg.legendTitle(k, field), keys: [...classes, ...cfg.legendMissing] };
+      return { fill, title: cfg.legendTitle(k, field, this.label(k)), keys: [...classes, ...cfg.legendMissing(k, field)], count: classes.length };
     }
 
+    classNote(count) { return count ? `Quantiles, ${count} ${count === 1 ? "class" : "classes"}` : ""; }
+
     draw() {
-      const { fill, title, keys } = this.mapColors();
+      const { fill, title, keys, count } = this.mapColors();
       this.el.querySelectorAll("[data-r]").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === this.ramp));
       this.layer.setStyle(f => {
         const color = fill(f);
@@ -423,20 +485,19 @@
       this.legendEl.innerHTML = `<div class="lt">${esc(title)}</div>` + keys.map(([color, label]) =>
         `<div>${color === "hatch" ? '<i class="sw hatch"></i>' : `<i class="sw" style="background:${color}"></i>`}${esc(label)}</div>`).join("") +
         this.cols.map((name, i) => `<div><i class="sw" style="background:#fff;border:2.5px solid ${cityColor(i)}"></i>${esc(name)}</div>`).join("") +
-        (this.cols.includes(HOME) ? "" : `<div><i class="sw" style="background:#fff;border:2px solid #1d2522"></i>${HOME}</div>`) + `<div class="lsrc">Quantiles, 5 classes</div>`;
+        (this.cols.includes(HOME) ? "" : `<div><i class="sw" style="background:#fff;border:2px solid #1d2522"></i>${HOME}</div>`) + `<div class="lsrc">${this.classNote(count)}</div>`;
     }
 
-    /** Highlight one city or town on the map and its column in the comparison table; again clears it. */
+    /** Highlight one city or town on the map and in both tables. */
     select(name, toggle) {
       this.pick = toggle && this.pick === name ? null : name;
       this.draw(); this.markTable();
     }
 
     markTable() {
-      const box = this.el.querySelector(".ttable");
-      let first = null;
-      box.querySelectorAll("[data-col]").forEach(c => { const on = c.dataset.col === this.pick; c.classList.toggle("on", on); if (on && !first) first = c; });
-      if (first) box.scrollLeft += first.getBoundingClientRect().left - box.getBoundingClientRect().left - box.clientWidth / 2 + first.offsetWidth / 2;
+      this.el.querySelectorAll(".ttable [data-col]").forEach(c => c.classList.toggle("on", c.dataset.col === this.pick));
+      const box = this.el.querySelector(".tcontext"), first = box.querySelector("th.on");
+      if (first && box.closest("details").open) box.scrollLeft += first.getBoundingClientRect().left - box.getBoundingClientRect().left - box.clientWidth / 2 + first.offsetWidth / 2;
     }
 
     add(name) { if (this.by[name] && !this.cols.includes(name)) { this.cols.push(name); if (this.pick === name) this.pick = null; this.draw(); this.renderTable(); this.zoomToCols(); } }
@@ -444,7 +505,16 @@
 
     /** Her ask 2026-11-25: back to how the tab opens: the default measure, no cities, all of Massachusetts. */
     startOver() {
-      this.ramp = this.config.ramp; this.image = imageDefaults(this.config); this.syncImage();
+      this.ramp = this.config.ramp; this.image = imageDefaults();
+      this.resetSteps(); this.resetCities(); this.chooseVariable(this.config.defaultKey);
+    }
+
+    resetSteps() {
+      this.steps.forEach((step, i) => { step.open = i === 0; });
+      this.el.querySelector(".tcontext").closest("details").open = false;
+    }
+
+    resetCities() {
       this.cols = []; this.showState = false; this.pick = null; this.map.closePopup();
       this.draw(); this.renderTable(); this.map.fitBounds(this.layer.getBounds(), { padding: [8, 8] });
     }
@@ -456,31 +526,61 @@
       this.map.fitBounds(picked.getBounds(), { padding: [12, 12], maxZoom: 13 });
     }
 
+    tableCities() {
+      const cols = this.cols.map((name, i) => ({ name, color: cityColor(i), props: this.by[name].properties }));
+      if (stateShown(this.cols, this.showState)) cols.push({ name: "Massachusetts", props: this.doc.state, isState: true });
+      return cols;
+    }
+
+    cityName({ name, color, isState }) {
+      return isState ? name : `<i class="tsw" style="border-color:${color}"></i><span class="tpick" role="button" tabindex="0">${esc(name)}</span>`;
+    }
+
+    comparisonTable(cols) {
+      const key = this.key, field = this.doc.fields[key], ci = key !== "teen_rate", moe = !!field?.moe;
+      const heading = this.cols.includes(HOME) ? "Chelsea and its comparison cities" :
+        this.cols.length ? "Your comparison cities" : "Add Chelsea and your comparison cities in step 1.";
+      const head = `<tr><th scope="col">City or town</th><th scope="col">Value (${key === "teen_rate" ? "per 1,000" : "%"})</th>${ci ? '<th scope="col">95% confidence interval</th>' : ""}${moe ? '<th scope="col">Margin of error (±)</th>' : ""}</tr>`;
+      const body = cols.map(col => {
+        const [value, ...notes] = this.config.cell(field, col.props, key, col.isState);
+        const range = notes.find(note => note.startsWith("("));
+        const margin = moe && C().acsRange(field, col.props, key)?.moe;
+        return `<tr${col.isState ? "" : ` data-col="${esc(col.name)}"`}><th scope="row">${this.cityName(col)}</th><td>${esc(value)}${notes.includes("Not reliable") ? ' <span class="ci">Not reliable</span>' : ""}</td>${ci ? `<td>${esc(range || "–")}</td>` : ""}${moe ? `<td>${esc(margin || "–")}</td>` : ""}</tr>`;
+      }).join("");
+      return `<b>${esc(this.label(key))}</b><div class="muted small">${heading}</div>
+        <div class="tscroll ttable"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+    }
+
+    contextTable(cols) {
+      const head = `<tr><th scope="col"></th>${cols.map(col => `<th scope="col"${col.isState ? "" : ` data-col="${esc(col.name)}"`}>${this.cityName(col)}</th>`).join("")}</tr>`;
+      const body = this.contextGroups().map(([title, rows]) =>
+        `<tr class="grp"><th colspan="${cols.length + 1}" scope="colgroup">${esc(title)}</th></tr>` + rows.map(([key, label]) =>
+          `<tr><th scope="row">${esc(this.rowLabel(key, label))}</th>${cols.map(col => `<td${col.isState ? "" : ` data-col="${esc(col.name)}"`}>${cell(this.config.cell(this.doc.fields[key], col.props, key, col.isState))}</td>`).join("")}</tr>`).join("")
+      ).join("");
+      return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+    }
+
     renderTable() {
-      const cols = this.cols.map(n => this.by[n].properties), st = this.doc.state, withState = stateShown(this.cols, this.showState), n = cols.length + 1 + Number(withState);
-      const head = `<tr><th scope="col"></th>${cols.map((p, i) => `<th scope="col" data-col="${esc(p.NAME)}"><i class="tsw" style="border-color:${cityColor(i)}"></i><span class="tpick" role="button" tabindex="0">${esc(p.NAME)}</span>${` <button type="button" class="xrm" data-rm="${esc(p.NAME)}" aria-label="Remove ${esc(p.NAME)}">×</button>`}</th>`).join("")}${withState ? `<th scope="col">Massachusetts</th>` : ""}</tr>`;
-      const group = t => `<tr class="grp"><th colspan="${n}" scope="colgroup">${esc(t)}</th></tr>`;
-      const row = (label, f, stateCells) => `<tr><th scope="row">${esc(label)}</th>${cols.map(p => `<td data-col="${esc(p.NAME)}">${cell(f(p))}</td>`).join("")}${withState ? `<td>${cell(stateCells)}</td>` : ""}</tr>`;
-      const body = this.config.groups.map(([title, rows]) => group(title) + rows.map(([key, label]) => {
-        const field = this.doc.fields[key];
-        return row(this.rowLabel(key, label), p => this.config.cell(field, p, key), this.config.cell(field, st, key, true));
-      }).join("")).join("");
-      this.el.querySelector(".ttable").innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+      const cols = this.tableCities();
+      this.el.querySelector(".tcomparison").innerHTML = this.comparisonTable(cols);
+      this.el.querySelector(".tcontext").innerHTML = this.contextTable(cols);
+      this.el.querySelector(".chips").innerHTML = cols.filter(col => !col.isState).map(({ name, color }) =>
+        `<span class="chip"><i class="tsw" style="border-color:${color}"></i>${esc(name)}<button type="button" data-rm="${esc(name)}" aria-label="Remove ${esc(name)}">×</button></span>`).join("");
       this.el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => this.remove(b.dataset.rm));
       this.el.querySelectorAll(".tpick").forEach(b => {
-        const go = () => this.select(b.closest("th").dataset.col, true);
+        const go = () => this.select(b.closest("[data-col]").dataset.col, true);
         b.onclick = go; b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
       });
       this.markTable();
-      this.el.querySelector("[data-k=title]").placeholder = defaultImageTitle(this.config, this.cols);
+      this.el.querySelector("[data-k=title]").placeholder = defaultImageTitle(this.label(this.key), this.cols);
       const box = this.el.querySelector("[data-k=state]");
       box.closest("label").hidden = !this.cols.length; box.checked = this.showState;
       const add = this.el.querySelector("[data-k=add]");
-      add.innerHTML = `<option value="">${this.cols.length ? "+ Add another city or town…" : "+ Add a city or town…"}</option>` + Object.keys(this.by).filter(t => !this.cols.includes(t)).sort().map(t => `<option>${esc(t)}</option>`).join("");
+      add.innerHTML = `<option value="">+ Add a comparison city…</option>` + Object.keys(this.by).filter(t => !this.cols.includes(t)).sort().map(t => `<option>${esc(t)}</option>`).join("");
     }
   }
 
-  const api = { NOTE, TEEN_LABEL, PLACES_ROWS, CITY_COLORS, cityColor, housingCell, teenCell, placesCell, stateShown, townBreaks, TownArea, CONFIGS, imageDefaults, defaultImageTitle, imageSelectAll, imageSources, tableBlocks, canSaveImage };
+  const api = { NOTE, TEEN_LABEL, PLACES_ROWS, CITY_COLORS, cityColor, housingCell, teenCell, placesCell, stateShown, townBreaks, TownArea, CONFIGS, imageDefaults, imageRows, defaultImageTitle, imageSelectAll, imageSources, tableBlocks, canSaveImage };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TownArea = api;
 })(typeof self !== "undefined" ? self : this);

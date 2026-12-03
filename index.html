@@ -9,7 +9,7 @@
 <title>ENVSCI 256 Map Explorer</title>
 <meta name="description" content="Course map explorer for ENVSCI 256 Health and Medical Geography: filter, color, buffer and save maps of Massachusetts census tracts.">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/explorer.css?v=20261202c">
+<link rel="stylesheet" href="css/explorer.css?v=20261202d">
 </head>
 <body>
 <!-- staging:start -->
@@ -83,7 +83,8 @@
         <p class="rule"><span class="ok">✓</span> Tracts with tracts &nbsp; <span class="ok">✓</span> Cities with cities &nbsp; <span class="no">✗</span> Never a tract with a city</p></div></details>
       <div id="team-explorer"></div>
       <div id="team-towns" class="towns" hidden></div>
-      <p class="savenote" role="note"><strong>This page saves nothing between visits.</strong> Before you close it, use <strong>Copy link</strong> in step 6 and paste the link into your team's Data Log. The link reopens your map exactly as you left it.</p>
+      <p class="savenote" role="note" data-save="tracts"><strong>This page saves nothing between visits.</strong> Before you close it, use <strong>Copy link</strong> in step 6 and paste the link into your team's Data Log. The link reopens your map exactly as you left it.</p>
+      <p class="savenote" role="note" data-save="towns" hidden><strong>This page saves nothing between visits.</strong> Before you close it, use <strong>Save image</strong> in step 3 to keep your map and table.</p>
     </div>
   </section>
 </main>
@@ -91,12 +92,12 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="vendor/turf/turf.min.js"></script>
 <script src="vendor/simple-statistics/simple-statistics.min.js"></script>
-<script src="js/measures.js?v=20261202c"></script>
-<script src="js/core.js?v=20261202c"></script>
-<script src="js/teams.js?v=20261202c"></script>
-<script src="js/datadocs.js?v=20261202c"></script>
-<script src="js/explorer.js?v=20261202c"></script>
-<script src="js/towns.js?v=20261202c"></script>
-<script src="js/app.js?v=20261202c"></script>
+<script src="js/measures.js?v=20261202d"></script>
+<script src="js/core.js?v=20261202d"></script>
+<script src="js/teams.js?v=20261202d"></script>
+<script src="js/datadocs.js?v=20261202d"></script>
+<script src="js/explorer.js?v=20261202d"></script>
+<script src="js/towns.js?v=20261202d"></script>
+<script src="js/app.js?v=20261202d"></script>
 </body>
 </html>
