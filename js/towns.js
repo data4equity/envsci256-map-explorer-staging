@@ -110,6 +110,17 @@
     }
   };
 
+  /** Names and sources for "Layers already added", in the variable picker's order. */
+  function layerRows(config, fields, places) {
+    return config.groups.flatMap(([, rows]) => rows.map(([key, label]) => {
+      if (key === "teen_rate") return [config.legendTitle(key, fields[key], label),
+        "Massachusetts Department of Public Health (DPH), Birth Outcomes Data of Massachusetts Residents, 2013–2022, city or town"];
+      const field = fields[key];
+      if (field) return [config.legendTitle(key, field, label ?? field.label), `${field.src}, city or town`];
+      return [label, `Centers for Disease Control and Prevention (CDC) PLACES 2025 (${places[key].year} estimates), city`];
+    }));
+  }
+
   const rowKeys = config => config.groups.flatMap(([, rows]) => rows.map(([key]) => key));
   const INTERVAL_NOTE = "Numbers in parentheses are 95% confidence intervals.";
   const imageDefaults = () => ({ title: "", map: true, table: true, question: true, intervals: true, rows: [], leaveOut: [] });
@@ -623,7 +634,7 @@
     }
   }
 
-  const api = { NOTE, TEEN_LABEL, PLACES_ROWS, CITY_COLORS, cityColor, housingCell, teenCell, placesCell, stateShown, townBreaks, TownArea, CONFIGS, imageDefaults, imageRows, defaultImageTitle, imageSelectAll, imageSources, tableBlocks, canSaveImage };
+  const api = { NOTE, TEEN_LABEL, PLACES_ROWS, CITY_COLORS, cityColor, housingCell, teenCell, placesCell, stateShown, townBreaks, TownArea, CONFIGS, layerRows, imageDefaults, imageRows, defaultImageTitle, imageSelectAll, imageSources, tableBlocks, canSaveImage };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TownArea = api;
 })(typeof self !== "undefined" ? self : this);
