@@ -45,6 +45,32 @@
   const selectAllBox = (key, text, offCount, total) => `<label class="selall"><input type="checkbox" data-k="${key}" ${C.selectAllState(offCount, total).checked ? "checked" : ""}><span>${text}</span></label>`;
   const el = (tag, attrs = {}, html = "") => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.innerHTML = html; return e; };
 
+  /** Team pages (her ask 2026-12-07): type a town name and pick it from a short list, instead of scrolling 312 towns.
+      Arrow keys move through the list, Enter adds the highlighted town, Escape clears. Also used by the Cities and towns tab. */
+  const townSearch = ({ names, placeholder, label, onPick }) => {
+    const box = el("div", { class: "tsearch" }), list = el("ul", { role: "listbox" });
+    const input = el("input", { type: "text", placeholder, "aria-label": label, autocomplete: "off", spellcheck: "false", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false" });
+    let hits = [], active = 0;
+    const bold = name => { const q = input.value.trim(), i = name.toLowerCase().indexOf(q.toLowerCase());
+      return `${esc(name.slice(0, i))}<b>${esc(name.slice(i, i + q.length))}</b>${esc(name.slice(i + q.length))}`; };
+    const paint = () => {
+      list.hidden = !input.value.trim(); input.setAttribute("aria-expanded", String(!list.hidden));
+      list.innerHTML = hits.length ? hits.map((t, i) => `<li role="option" data-i="${i}" aria-selected="${i === active}" class="${i === active ? "on" : ""}">${bold(t)}</li>`).join("") : '<li class="none">No town by that name</li>';
+    };
+    const pick = name => { if (!name) return; input.value = ""; hits = []; paint(); onPick(name); };
+    input.addEventListener("input", () => { hits = C.matchTowns(names, input.value); active = 0; paint(); });
+    input.addEventListener("keydown", e => {
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && hits.length) { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; paint(); }
+      else if (e.key === "Enter") { e.preventDefault(); pick(hits[active]); }
+      else if (e.key === "Escape") { input.value = ""; hits = []; paint(); }
+    });
+    input.addEventListener("blur", () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); });
+    input.addEventListener("focus", () => paint());
+    list.addEventListener("mousedown", e => { const li = e.target.closest("li[data-i]"); if (li) { e.preventDefault(); pick(hits[Number(li.dataset.i)]); } });
+    list.hidden = true; box.append(input, list);
+    return box;
+  };
+
   const optionGroup = (heading, options) => `<optgroup label="${esc(heading)}">${options}</optgroup>`;
 
   /** Property holding a measure's value / 95% range (PLACES columns end in _CrudePrev / _Crude95CI). */
@@ -149,8 +175,9 @@
       const toggle = el("button", { class: "rlink", type: "button" }, "Remove the inset");
       this.insetToggle = toggle;
       this.insetEl = el("div", { class: "inbox" });
-      toggle.onclick = () => { this.insetOff = !this.insetOff; this.insetEl.hidden = this.insetOff; toggle.textContent = this.insetOff ? "Show the inset" : "Remove the inset"; };
-      header.append(toggle); strip.append(header, this.insetEl, this.legendEl);
+      this.insetActs = el("div", { class: "inacts" });
+      toggle.onclick = () => { this.insetOff = !this.insetOff; this.insetEl.hidden = this.insetOff; toggle.textContent = this.insetOff ? "Show the inset" : "Remove the inset"; this.renderInsetActions(); };
+      header.append(toggle); strip.append(header, this.insetEl, this.insetActs, this.legendEl);
       this.mapEl.append(this.focusEl); mapCol.append(bar, this.bandEl, this.mapEl, strip);
       r.append(this.panel, mapCol, this.tableEl);
       this.open = new Set(["Filter"]);
@@ -250,24 +277,27 @@
       w.innerHTML = `<div class="hint">You can choose <b>more than one town</b>. Add your town, then add each town you compare it with, one at a time. Every town you add stays on the map.</div>
         <div class="frow"><span class="fpill">City_Town</span><span class="muted small">is any of</span></div>
         <div class="chips">${s.towns.map((t, i) => `<span class="chip">${this.team && s.towns.length >= 2 ? `<i class="dot" style="background:${cityColor(i)}"></i>` : ""}${esc(t)}<button type="button" data-x="${esc(t)}" aria-label="Remove ${esc(t)}">×</button></span>`).join("") || '<span class="muted small">No filter yet: the map shows all of Massachusetts.</span>'}</div>
-        <label for="xp-add-town" class="sr">Add a town</label>
-        <select id="xp-add-town"><option value="">${s.towns.length ? "+ Add another town…" : "+ Add a town…"}</option>${this.towns.filter(t => !s.towns.includes(t)).map(t => `<option>${esc(t)}</option>`).join("")}</select>
+        ${this.team ? '<div data-k="addtown"></div>' : `<label for="xp-add-town" class="sr">Add a town</label>
+        <select id="xp-add-town"><option value="">${s.towns.length ? "+ Add another town…" : "+ Add a town…"}</option>${this.towns.filter(t => !s.towns.includes(t)).map(t => `<option>${esc(t)}</option>`).join("")}</select>`}
         <div class="muted small">${this.sel.length.toLocaleString()} of ${this.data.tracts.length.toLocaleString()} census tracts in your filter. Other towns show in grey.</div>${this.edgesError ? '<div class="muted small">The page could not load the city boundaries. Reload the page to see them.</div>' : ""}${this.team && s.towns.length >= 2 ? (() => {
           // Her ask 2026-12-07 (an extra feature): one city on the main map, the comparison city in the inset.
           const pair = C.splitPair({ ...s, split: true }), options = picked => s.towns.map(t => `<option ${t === picked ? "selected" : ""}>${esc(t)}</option>`).join("");
-          return `<div class="splitbox"><label class="check"><input type="checkbox" data-k="split" ${s.split ? "checked" : ""}> <span>One city in the main map, the other in the inset</span></label>` +
+          // Her follow-up 2026-12-07 (pick "C"): students missed the plain checkbox, so the box is highlighted with a heading.
+          return `<div class="splitbox"><div class="sbh">Is one city hard to see? Show one city at a time</div><label class="check"><input type="checkbox" data-k="split" ${s.split ? "checked" : ""}> <span>One city in the main map, the other in the inset</span></label>` +
             (s.split ? `<div class="two"><label>Main map<select data-k="smain">${options(pair.main)}</select></label><label>Inset<select data-k="sinset">${options(pair.inset)}</select></label></div><button type="button" class="btn ghost" data-k="swap">⇄ Swap the main map and the inset</button>` : "") + "</div>";
         })() : ""}`;
       w.querySelectorAll("[data-x]").forEach(b => b.onclick = () => this.set("towns", s.towns.filter(t => t !== b.dataset.x), true));
-      w.querySelector("select").onchange = e => { const v = e.target.value; if (v) this.set("towns", [...s.towns, v], true); };
+      const addTown = v => this.set("towns", [...s.towns, v], true), others = this.towns.filter(t => !s.towns.includes(t));
+      if (this.team) w.querySelector("[data-k=addtown]").replaceWith(townSearch({ names: others, label: "Add a town",
+        placeholder: s.towns.length ? "Type another town to add it…" : "Type a town name to add it…", onPick: addTown }));
+      else w.querySelector("#xp-add-town").onchange = e => { if (e.target.value) addTown(e.target.value); };
       const split = w.querySelector("[data-k=split]");
       if (split) {
         split.onchange = () => { this.showInset(); this.set("split", split.checked, true); };
-        const place = (main, inset) => { s.splitMain = main; s.splitInset = inset; this.update(true); };
         const pair = () => C.splitPair(s);
-        w.querySelector("[data-k=smain]")?.addEventListener("change", e => { const p = pair(), v = e.target.value; place(v, v === p.inset ? p.main : p.inset); });
-        w.querySelector("[data-k=sinset]")?.addEventListener("change", e => { const p = pair(), v = e.target.value; place(v === p.main ? p.inset : p.main, v); });
-        w.querySelector("[data-k=swap]")?.addEventListener("click", () => { const p = pair(); place(p.inset, p.main); });
+        w.querySelector("[data-k=smain]")?.addEventListener("change", e => { const p = pair(), v = e.target.value; this.placeSplit(v, v === p.inset ? p.main : p.inset); });
+        w.querySelector("[data-k=sinset]")?.addEventListener("change", e => { const p = pair(), v = e.target.value; this.placeSplit(v === p.main ? p.inset : p.main, v); });
+        w.querySelector("[data-k=swap]")?.addEventListener("click", () => { const p = pair(); this.placeSplit(p.inset, p.main); });
       }
       return w;
     }
@@ -911,6 +941,26 @@
 
     showInset() { this.insetOff = false; this.insetEl.hidden = false; this.insetToggle.textContent = "Remove the inset"; }
 
+    /** Put one town on the main map and another in the inset (step 1's menus and swap, and the inset's swap). */
+    placeSplit(main, inset) {
+      Object.assign(this.s, { splitMain: main, splitInset: inset });
+      this.update(true);
+    }
+
+    /** Her follow-up 2026-12-07 (pick "C"): the split view is reachable from the inset, beside the map, in every step.
+        Off: "Show one city here" on the inset. On: swap the two maps, or go back to all cities on one map. */
+    renderInsetActions() {
+      const on = this.team && this.s.towns.length >= 2 && !this.insetOff, pair = this.splitPair();
+      this.insetActs.hidden = !on || !pair;
+      this.insetActs.innerHTML = on && pair ? '<button type="button" class="inbtn" data-k="iswap">⇄ Swap the two maps</button><button type="button" class="inbtn ghost" data-k="ioff">Show all cities on one map</button>' : "";
+      this.insetEl.querySelector(".onmap")?.remove();
+      if (on && !pair) this.insetEl.append(el("button", { type: "button", class: "inbtn onmap", "data-k": "ion" }, "Show one city here"));
+      const bind = (k, fn) => { const b = this.insetEl.parentElement.querySelector(`[data-k=${k}]`); if (b) b.onclick = fn; };
+      bind("ion", () => { this.showInset(); this.set("split", true, true); });
+      bind("iswap", () => { const p = this.splitPair(); this.placeSplit(p.inset, p.main); });
+      bind("ioff", () => this.set("split", false, true));
+    }
+
     /** One legend row per compared city's outline (team pages, two or more towns). With the split on, the main city
         comes first, then the inset city, then any other city, each saying where its colors are. */
     edgeRows() {
@@ -935,6 +985,7 @@
       const paths = feats.map(f => { const c = C.classOf(f.properties[valueKey(s.measure)], this.br, s.method);
         return `<path d="${C.pathFor(f.geometry, project)}" fill="${c < 0 ? "#e5e5e5" : this.pal[c]}" stroke="#fff" stroke-width="0.6" fill-rule="evenodd"/>`; }).join("");
       this.insetEl.innerHTML = `<svg viewBox="0 0 214 170" width="100%" role="img" aria-label="${esc(s.legend)} by census tract, ${pair ? esc(pair.inset) : "without other layers"}">${paths}${this.insetEdges(project, pair ? this.townEdges.filter(t => t.town === pair.inset) : this.townEdges)}</svg>`;
+      this.renderInsetActions();
     }
 
     /** Highlight one tract on the map (a click on its row in the tract table), or clear it with null. */
@@ -1357,6 +1408,7 @@
   }
 
   root.ExplorerImage = { lines, drawNorthScale, previewImage, saveImage };
+  root.TownSearch = townSearch;
 
   /** Add a question file's layers ({ key: {label, unit, src, decimals, year} }) to the explorer's labels. */
   Explorer.registerLayers = fields => Object.assign(TERM, fields);

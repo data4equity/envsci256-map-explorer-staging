@@ -30,6 +30,15 @@
     return { main, inset };
   }
 
+  /** Team pages (her ask 2026-12-07): the towns matching what a student typed, so no one scrolls a 312-town list.
+      Names that start with the letters come first, then names that contain them, each in the given order. */
+  function matchTowns(names, typed, limit = 8) {
+    const q = String(typed || "").trim().toLowerCase();
+    if (!q) return [];
+    const low = names.map(n => [n, n.toLowerCase()]);
+    return [...low.filter(([, l]) => l.startsWith(q)), ...low.filter(([, l]) => !l.startsWith(q) && l.includes(q))].slice(0, limit).map(([n]) => n);
+  }
+
   function resetStep(state, opening, step) {
     const result = { ...state };
     const keys = step === "all" ? [...Object.values(STEP_KEYS).flat(), "title", "imgMode", "condTitle", "imgItem", "imgTitles"] : STEP_KEYS[step];
@@ -441,7 +450,7 @@
     return "Sources: " + [...new Set(normalized)].join("; ") + ".";
   }
 
-  const api = { splitPair, shareImageFrom, condOnlyTitle, condOnlySource, sourceLine, selectAllState, bufferMilesFor, routeTowns, townsPhrase, teamGroupShown, normalizeTeamLayers, TEAM_BUF_ORDER, BUF_PAIR_COLORS, STORE_TYPES, bufferPairColors, toggleBuffer, migrateTeamState, clipToTowns, mergedBuffer, polygonPieces, overlapOf, landShare, sharePercent, shareCell, tractShares, greenShare, cityGreen, estimateInside, slicePaths, listNames, storePlacesFor, placeTypes, fitProjection, pathFor, STEP_KEYS, resetStep, NO_CONDITION, RAMPS, METHODS, rampColors, outlineShades, outlineNote, outlineCaption, breaks, classOf, paddedBbox, townsInBbox, filterRoutes, clipToBbox,
+  const api = { splitPair, matchTowns, shareImageFrom, condOnlyTitle, condOnlySource, sourceLine, selectAllState, bufferMilesFor, routeTowns, townsPhrase, teamGroupShown, normalizeTeamLayers, TEAM_BUF_ORDER, BUF_PAIR_COLORS, STORE_TYPES, bufferPairColors, toggleBuffer, migrateTeamState, clipToTowns, mergedBuffer, polygonPieces, overlapOf, landShare, sharePercent, shareCell, tractShares, greenShare, cityGreen, estimateInside, slicePaths, listNames, storePlacesFor, placeTypes, fitProjection, pathFor, STEP_KEYS, resetStep, NO_CONDITION, RAMPS, METHODS, rampColors, outlineShades, outlineNote, outlineCaption, breaks, classOf, paddedBbox, townsInBbox, filterRoutes, clipToBbox,
     pointsInBbox, pointsInTracts, nearestEdge, storeRows, filterOpenSpace, bufferEach, touchedTracts, countByTown, touchingGroup, acsRange, encodeState, decodeState };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ExplorerCore = api;

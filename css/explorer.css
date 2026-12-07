@@ -319,4 +319,22 @@ button:disabled { opacity: .45; cursor: default; }
 /* Team pages: each compared city's outline color beside its name in step 1 (her ask 2026-12-07). */
 .chip .dot { width: 11px; height: 11px; border-radius: 3px; display: inline-block; flex: none; }
 /* Team pages, step 1: one city on the main map, the comparison city in the inset (her ask 2026-12-07). */
-.splitbox { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: grid; gap: 7px; background: #fff; }
+/* Her follow-up 2026-12-07 (pick "C"): highlighted so students notice it. */
+.splitbox { border: 2px solid var(--accent); border-radius: 10px; padding: 10px 11px; display: grid; gap: 7px; background: var(--accent-soft); }
+.splitbox .sbh { font-weight: 700; color: var(--accent); font-size: .86rem; }
+.splitbox input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+/* The same view from the inset, beside the map: "Show one city here", then swap or go back. */
+.xstrip .inbox { position: relative; }
+.inbtn { border: 0; background: var(--accent); color: #fff; border-radius: 999px; padding: 5px 11px; font: 700 .74rem var(--body); cursor: pointer; white-space: nowrap; }
+.inbtn.ghost { background: #fff; color: var(--accent); border: 1.5px solid var(--accent); }
+.inbtn.onmap { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(0, 0, 0, .25); }
+.inacts { display: grid; gap: 6px; }
+.inbtn:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
+/* Type a town name instead of scrolling the list (team pages, both tabs). */
+.tsearch { position: relative; }
+.tsearch input { width: 100%; box-sizing: border-box; border: 1px solid #9aa7a1; border-radius: 7px; padding: 8px 10px; font: .88rem var(--body); }
+.tsearch input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.tsearch ul { position: absolute; left: 0; right: 0; top: 100%; margin: 3px 0 0; padding: 4px; list-style: none; background: #fff; border: 1px solid #9aa7a1; border-radius: 7px; box-shadow: 0 6px 16px rgba(0, 0, 0, .15); z-index: 1000; font-size: .88rem; }
+.tsearch li { padding: 6px 8px; border-radius: 5px; cursor: pointer; }
+.tsearch li.on, .tsearch li[data-i]:hover { background: var(--accent-soft); }
+.tsearch li.none { color: var(--muted); cursor: default; }
