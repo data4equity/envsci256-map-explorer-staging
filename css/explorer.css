@@ -316,3 +316,7 @@ button:disabled { opacity: .45; cursor: default; }
 .lic { margin: 2px 0 4px; padding-left: 0; list-style: none; font-size: .8rem; display: grid; gap: 2px; }
 .cnt { margin-left: auto; font: 600 .72rem var(--mono); color: var(--muted); }
 .sw.split { width: 12px; height: 12px; margin: 0 8px 0 3px; border: 0; }
+/* Team pages: each compared city's outline color beside its name in step 1 (her ask 2026-12-07). */
+.chip .dot { width: 11px; height: 11px; border-radius: 3px; display: inline-block; flex: none; }
+/* Team pages, step 1: one city on the main map, the comparison city in the inset (her ask 2026-12-07). */
+.splitbox { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: grid; gap: 7px; background: #fff; }
