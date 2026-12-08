@@ -1307,14 +1307,34 @@
         if (stores.length >= 2) teamRows.push({ kind: "split", colors: stores.map(store => STORE_COLORS[store.key]), text: "A store on two or more of these lists" });
         this.pair.forEach(b => teamRows.push({ kind: "buffer", color: b.color, text: `${b.miles}-mile buffer, ${b.label}` }));
         if (this.pair.length === 2) teamRows.push({ kind: "both", text: "Inside both buffers" });
-        teamRows.forEach(row => { legendHeight += wrappedHeight(row.text, 250, "", 15, 19) + 27; });
       }
       const edgeRows = this.team ? this.edgeRows() : [];
-      edgeRows.forEach(row => { legendHeight += wrappedHeight(row.text, 250, "", 15, 19) + 27; });
-      if (!tractsOnly && !this.team && this.bufs.length) legendHeight += wrappedHeight(this.bufName(), 250, "", 15, 19) + 27;
-      if (!tractsOnly && !this.team && this.cond.length) legendHeight += wrappedHeight(this.condName(), 250, "", 15, 19) + 27;
-      focusGroup.forEach(f => { legendHeight += wrappedHeight(`${f.properties.SITE_NAME || "Unnamed open space"} (${fmt(f.properties.GIS_ACRES)} ac)`, 250, "bold", 15, 19) + 27; });
-      if (s.towns.length) legendHeight += 27;
+      // Every row of the map key below the color classes: one swatch and one label each.
+      const box2 = (fill, stroke, width) => (x, y) => { if (fill) { g.fillStyle = fill; g.fillRect(x, y - 14, 26, 18); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = width; g.strokeRect(x, y - 14, 26, 18); } };
+      const dash = (color, width, pattern) => (x, y) => { g.strokeStyle = color; g.lineWidth = width; g.setLineDash(pattern); g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 26, y - 5); g.stroke(); g.setLineDash([]); };
+      const pie = colors => (x, y) => { colors.forEach((color, i) => { g.beginPath(); g.moveTo(x + 13, y - 5); g.arc(x + 13, y - 5, 6, -Math.PI / 2 + i * 2 * Math.PI / colors.length, -Math.PI / 2 + (i + 1) * 2 * Math.PI / colors.length); g.closePath(); g.fillStyle = color; g.fill(); }); g.beginPath(); g.arc(x + 13, y - 5, 6, 0, 2 * Math.PI); g.strokeStyle = "#1d2522"; g.lineWidth = 1; g.stroke(); };
+      const teamKey = row => row.kind === "parks" ? box2("rgba(124,184,127,.75)") : row.kind === "town" ? dash("#1d2522", 1.2, [4, 3]) : row.kind === "routes" ? dash("#2b2b2b", 3, [])
+        : row.kind === "chcs" ? (x, y) => { g.fillStyle = CHC_COLOR; g.fillRect(x + 8, y - 10, 10, 10); } : row.kind === "store" ? pie([row.color]) : row.kind === "split" ? pie(row.colors)
+        : row.kind === "buffer" ? box2(tint(row.color), row.color, 2.4) : (x, y) => { g.fillStyle = pattern; g.fillRect(x, y - 14, 26, 18); g.strokeStyle = "#aaa"; g.lineWidth = 1; g.strokeRect(x, y - 14, 26, 18); };
+      const keyRows = [
+        ...edgeRows.map(row => ({ text: row.text, key: box2("#fff", row.color, 3) })),
+        ...teamRows.map(row => ({ text: row.text, key: teamKey(row) })),
+        ...(!tractsOnly && !this.team && this.bufs.length ? [{ text: this.bufName(), key: box2(null, s.bufColor, 2.5) }] : []),
+        ...(!tractsOnly && !this.team && this.cond.length ? [{ text: this.condName(), key: s.condType === "routes" ? dash("#2b2b2b", 3, []) : s.condType === "chcs" ? (x, y) => { g.fillStyle = CHC_COLOR; g.fillRect(x + 8, y - 10, 10, 10); } : box2("rgba(124,184,127,.75)") }] : []),
+        ...focusGroup.map((f, i) => ({ text: `${f.properties.SITE_NAME || "Unnamed open space"} (${fmt(f.properties.GIS_ACRES)} ac)`, bold: true, color: FOCUS_COLS[i], key: box2(FOCUS_COLS[i] + "59", FOCUS_COLS[i], 3) })),
+        ...(s.towns.length ? [{ text: "Other towns (not compared)", key: box2("#e3e6e5") }] : [])
+      ];
+      // Her pick "C" 2026-12-07: on team pages the key sits under the main map in two columns, so a long key no longer
+      // leaves white space under the map. Exercise 4 and the midterm keep it on the right.
+      const under = this.team, tw = under ? 310 : 250;
+      keyRows.forEach(row => { row.h = wrappedHeight(row.text, tw, row.bold ? "bold" : "", 15, 19) + 27; });
+      const keyHeight = keyRows.reduce((sum, row) => sum + row.h, 0);
+      // Two columns under the main map: fill the first until it holds about half.
+      let split = 0;
+      if (under) for (let acc = 0; split < keyRows.length && acc + keyRows[split].h / 2 < keyHeight / 2; split++) acc += keyRows[split].h;
+      const columns = under ? [keyRows.slice(0, split), keyRows.slice(split)] : [keyRows];
+      const columnHeight = Math.max(0, ...columns.map(col => col.reduce((sum, row) => sum + row.h, 0)));
+      if (!under) legendHeight += keyHeight;
       const src = this.data.sources;
       const sourceValues = tractsOnly ? [] : this.team ? [
         s.show.includes("parks") && src.openspace && src.openspace.source,
@@ -1326,10 +1346,12 @@
       const tractSources = co ? [C.condOnlySource()] : [TERM[measure] && TERM[measure].src, outline && TERM[s.olMeasure]?.src, src.tracts && src.tracts.source];
       const srcText = C.sourceLine([...tractSources, ...sourceValues]);
       const sourceHeight = wrappedHeight(srcText, 1050, "", 13, 18);
-      const W = pair && !insetOff ? 1240 : 1100, H = this.team || tractsOnly ? Math.max(760 + dy, legendTop + legendHeight + 80) + sourceHeight : insetOff && !outline ? 760 + dy : Math.max(760 + dy, legendTop + legendHeight + 80), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const mapTop = 74 + dy, keyTop = mapTop + 600 + 40;
+      const contentBottom = under ? Math.max(mapTop + 600, legendTop + legendHeight, keyTop + columnHeight) : 0;
+      const W = pair && !insetOff ? 1240 : 1100, H = under ? contentBottom + 86 + sourceHeight : this.team || tractsOnly ? Math.max(760 + dy, legendTop + legendHeight + 80) + sourceHeight : insetOff && !outline ? 760 + dy : Math.max(760 + dy, legendTop + legendHeight + 80), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d");
       g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
-      const box = [24, 74 + dy, 740, 600], fitBox = [box[0], box[1], box[2], box[3] - 104]; // tracts stop above the north arrow and scale
+      const box = [24, mapTop, 740, 600], fitBox = [box[0], box[1], box[2], box[3] - 104]; // tracts stop above the north arrow and scale
       const mainTracts = pair ? this.sel.filter(f => f.properties.City_Town === pair.main) : this.sel;
       const frameFeats = tractsOnly ? mainTracts : this.focusRings || mainTracts;
       const look = { co, tractsOnly, measure, br, method, pal, outline: !!outline };
@@ -1387,27 +1409,9 @@
         }
         g.font = font("", 15);
       }
-      edgeRows.forEach(row => {
-        g.fillStyle = "#fff"; g.fillRect(x, y - 14, 26, 18); g.strokeStyle = row.color; g.lineWidth = 3; g.strokeRect(x, y - 14, 26, 18);
-        g.fillStyle = "#1d2522"; g.font = font("", 15); y = wrap(g, row.text, x + 36, y, 250, 19) + 27;
-      });
-      if (this.team) teamRows.forEach(row => {
-        if (row.kind === "parks") { g.fillStyle = "rgba(124,184,127,.75)"; g.fillRect(x, y - 14, 26, 18); }
-        if (row.kind === "town" || row.kind === "routes") { g.strokeStyle = row.kind === "town" ? "#1d2522" : "#2b2b2b"; g.lineWidth = row.kind === "town" ? 1.2 : 3; g.setLineDash(row.kind === "town" ? [4, 3] : []); g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 26, y - 5); g.stroke(); g.setLineDash([]); }
-        if (row.kind === "chcs") { g.fillStyle = CHC_COLOR; g.fillRect(x + 8, y - 10, 10, 10); }
-        if (row.kind === "store") { g.beginPath(); g.arc(x + 13, y - 5, 6, 0, 2 * Math.PI); g.fillStyle = row.color; g.fill(); g.strokeStyle = "#1d2522"; g.lineWidth = 1; g.stroke(); }
-        if (row.kind === "split") { row.colors.forEach((color, i) => { g.beginPath(); g.moveTo(x + 13, y - 5); g.arc(x + 13, y - 5, 6, -Math.PI / 2 + i * 2 * Math.PI / row.colors.length, -Math.PI / 2 + (i + 1) * 2 * Math.PI / row.colors.length); g.closePath(); g.fillStyle = color; g.fill(); }); g.beginPath(); g.arc(x + 13, y - 5, 6, 0, 2 * Math.PI); g.strokeStyle = "#1d2522"; g.lineWidth = 1; g.stroke(); }
-        if (row.kind === "buffer") { g.fillStyle = tint(row.color); g.fillRect(x, y - 14, 26, 18); g.strokeStyle = row.color; g.lineWidth = 2.4; g.strokeRect(x, y - 14, 26, 18); }
-        if (row.kind === "both") { g.fillStyle = pattern; g.fillRect(x, y - 14, 26, 18); g.strokeStyle = "#aaa"; g.lineWidth = 1; g.strokeRect(x, y - 14, 26, 18); }
-        g.fillStyle = "#1d2522"; y = wrap(g, row.text, x + 36, y, 250, 19) + 27;
-      });
-      if (!tractsOnly && !this.team && this.bufs.length) { g.strokeStyle = s.bufColor; g.lineWidth = 2.5; g.strokeRect(x, y - 14, 26, 18); g.fillStyle = "#1d2522"; y = wrap(g, this.bufName(), x + 36, y, 250, 19) + 27; }
-      if (!tractsOnly && !this.team && this.cond.length) {
-        if (s.condType === "routes") { g.strokeStyle = "#2b2b2b"; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 26, y - 5); g.stroke(); } else if (s.condType === "chcs") { g.fillStyle = CHC_COLOR; g.fillRect(x + 8, y - 10, 10, 10); } else { g.fillStyle = "rgba(124,184,127,.75)"; g.fillRect(x, y - 14, 26, 18); }
-        g.fillStyle = "#1d2522"; y = wrap(g, this.condName(), x + 36, y, 250, 19) + 27;
-      }
-      focusGroup.forEach((f, i) => { g.fillStyle = FOCUS_COLS[i] + "59"; g.fillRect(x, y - 14, 26, 18); g.strokeStyle = FOCUS_COLS[i]; g.lineWidth = 3; g.strokeRect(x, y - 14, 26, 18); g.fillStyle = FOCUS_COLS[i]; g.font = font("bold", 15); y = wrap(g, `${f.properties.SITE_NAME || "Unnamed open space"} (${fmt(f.properties.GIS_ACRES)} ac)`, x + 36, y, 250, 19) + 27; g.font = font("", 15); });
-      if (s.towns.length) { g.fillStyle = "#e3e6e5"; g.fillRect(x, y - 14, 26, 18); g.fillStyle = "#1d2522"; g.fillText("Other towns (not compared)", x + 36, y); y += 27; }
+      const drawRow = (row, rx, ry) => { row.key(rx, ry); g.fillStyle = row.color || "#1d2522"; g.font = font(row.bold ? "bold" : "", 15); const next = wrap(g, row.text, rx + 36, ry, tw, 19) + 27; g.font = font("", 15); return next; };
+      if (under) columns.forEach((col, c) => { let ry = keyTop + 14; col.forEach(row => { ry = drawRow(row, 24 + c * 380, ry); }); });
+      else keyRows.forEach(row => { y = drawRow(row, x, y); });
       g.fillStyle = "#1d2522"; g.font = font("", 13);
       drawNorthScale(g, box, sc, font);
       // source line
