@@ -335,9 +335,12 @@ button:disabled { opacity: .45; cursor: default; }
 .inbtn:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
 /* Type a town name instead of scrolling the list (team pages, both tabs). */
 .tsearch { position: relative; }
-.tsearch input { width: 100%; box-sizing: border-box; border: 1px solid #9aa7a1; border-radius: 7px; padding: 8px 10px; font: .88rem var(--body); }
+.tsearch input { width: 100%; box-sizing: border-box; border: 1px solid #9aa7a1; border-radius: 7px; padding: 8px 34px 8px 10px; font: .88rem var(--body); }
+/* The ▾ opens the whole town list (her follow-up 2026-12-07: type, but also see the list). */
+.tsearch .tsall { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 32px; border: 0; border-left: 1px solid #d5dbd8; border-radius: 0 6px 6px 0; background: #f3f5f4; color: var(--ink, #1d2522); font-size: .9rem; cursor: pointer; }
+.tsearch .tsall:hover { background: var(--accent-soft); }
 .tsearch input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
-.tsearch ul { position: absolute; left: 0; right: 0; top: 100%; margin: 3px 0 0; padding: 4px; list-style: none; background: #fff; border: 1px solid #9aa7a1; border-radius: 7px; box-shadow: 0 6px 16px rgba(0, 0, 0, .15); z-index: 1000; font-size: .88rem; }
+.tsearch ul { position: absolute; left: 0; right: 0; top: 100%; margin: 3px 0 0; padding: 4px; list-style: none; max-height: 16rem; overflow-y: auto; background: #fff; border: 1px solid #9aa7a1; border-radius: 7px; box-shadow: 0 6px 16px rgba(0, 0, 0, .15); z-index: 1000; font-size: .88rem; }
 .tsearch li { padding: 6px 8px; border-radius: 5px; cursor: pointer; }
 .tsearch li.on, .tsearch li[data-i]:hover { background: var(--accent-soft); }
 .tsearch li.none { color: var(--muted); cursor: default; }

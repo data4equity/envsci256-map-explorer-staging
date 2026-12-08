@@ -46,28 +46,39 @@
   const el = (tag, attrs = {}, html = "") => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.innerHTML = html; return e; };
 
   /** Team pages (her ask 2026-12-07): type a town name and pick it from a short list, instead of scrolling 312 towns.
-      Arrow keys move through the list, Enter adds the highlighted town, Escape clears. Also used by the Cities and towns tab. */
+      Her follow-up the same day: students should also be able to see the whole list. Clicking into the box, or on its
+      ▾ button, opens every town A to Z; typing narrows that list. Arrow keys move through it, Enter adds the highlighted
+      town, Escape closes it. Also used by the Cities and towns tab. */
   const townSearch = ({ names, placeholder, label, onPick }) => {
     const box = el("div", { class: "tsearch" }), list = el("ul", { role: "listbox" });
     const input = el("input", { type: "text", placeholder, "aria-label": label, autocomplete: "off", spellcheck: "false", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false" });
-    let hits = [], active = 0;
-    const bold = name => { const q = input.value.trim(), i = name.toLowerCase().indexOf(q.toLowerCase());
-      return `${esc(name.slice(0, i))}<b>${esc(name.slice(i, i + q.length))}</b>${esc(name.slice(i + q.length))}`; };
+    const toggle = el("button", { type: "button", class: "tsall", "aria-label": "Show all towns", tabindex: "-1" }, "▾");
+    const all = [...names].sort();
+    let hits = [], active = -1, open = false;
+    const bold = name => { const q = input.value.trim(), i = q ? name.toLowerCase().indexOf(q.toLowerCase()) : -1;
+      return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<b>${esc(name.slice(i, i + q.length))}</b>${esc(name.slice(i + q.length))}`; };
     const paint = () => {
-      list.hidden = !input.value.trim(); input.setAttribute("aria-expanded", String(!list.hidden));
+      list.hidden = !open; input.setAttribute("aria-expanded", String(open)); toggle.setAttribute("aria-expanded", String(open));
+      if (!open) return;
       list.innerHTML = hits.length ? hits.map((t, i) => `<li role="option" data-i="${i}" aria-selected="${i === active}" class="${i === active ? "on" : ""}">${bold(t)}</li>`).join("") : '<li class="none">No town by that name</li>';
+      list.querySelector("li.on")?.scrollIntoView({ block: "nearest" });
     };
-    const pick = name => { if (!name) return; input.value = ""; hits = []; paint(); onPick(name); };
-    input.addEventListener("input", () => { hits = C.matchTowns(names, input.value); active = 0; paint(); });
+    const show = () => { const q = input.value.trim(); hits = q ? C.matchTowns(all, q, all.length) : all; active = q ? 0 : -1; open = true; paint(); };
+    const close = () => { open = false; paint(); };
+    const pick = name => { if (!name) return; input.value = ""; close(); onPick(name); };
+    input.addEventListener("input", show);
     input.addEventListener("keydown", e => {
-      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && hits.length) { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; paint(); }
-      else if (e.key === "Enter") { e.preventDefault(); pick(hits[active]); }
-      else if (e.key === "Escape") { input.value = ""; hits = []; paint(); }
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !open) { e.preventDefault(); show(); }
+      else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && hits.length) { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : hits.length - 1) + (active < 0 && e.key === "ArrowUp" ? 1 : 0)) % hits.length; paint(); }
+      else if (e.key === "Enter") { e.preventDefault(); if (!open) show(); else if (active >= 0) pick(hits[active]); }
+      else if (e.key === "Escape") { if (open) close(); else input.value = ""; }
     });
-    input.addEventListener("blur", () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); });
-    input.addEventListener("focus", () => paint());
+    input.addEventListener("blur", close);
+    input.addEventListener("focus", show);
+    input.addEventListener("click", () => { if (!open) show(); });
+    toggle.addEventListener("mousedown", e => { e.preventDefault(); if (open) close(); else { input.focus(); show(); } });
     list.addEventListener("mousedown", e => { const li = e.target.closest("li[data-i]"); if (li) { e.preventDefault(); pick(hits[Number(li.dataset.i)]); } });
-    list.hidden = true; box.append(input, list);
+    list.hidden = true; box.append(input, toggle, list);
     return box;
   };
 
