@@ -158,7 +158,7 @@
       this.tableEl = el("div", { class: "xtable" });
       // Her pick 2026-11-25 (Choice 1 B): what the buffer holds sits in a band above the map, where it is hard to miss.
       this.bandEl = el("div", { class: "xband", "aria-live": "polite" }); this.bandEl.hidden = true;
-      const mapCol = el("div", { class: "xmapcol" });
+      const mapCol = this.mapCol = el("div", { class: "xmapcol" });
       this.instanceId = ++explorerCount;
       const id = `xstrength-${this.instanceId}`;
       this.overlapId = `xp-ov-${this.instanceId}`;
@@ -176,7 +176,9 @@
       this.insetToggle = toggle;
       this.insetEl = el("div", { class: "inbox" });
       this.insetActs = el("div", { class: "inacts" });
-      toggle.onclick = () => { this.insetOff = !this.insetOff; this.insetEl.hidden = this.insetOff; toggle.textContent = this.insetOff ? "Show the inset" : "Remove the inset"; this.renderInsetActions(); };
+      toggle.onclick = () => { this.insetOff = !this.insetOff; this.insetEl.hidden = this.insetOff; toggle.textContent = this.insetOff ? "Show the inset" : "Remove the inset"; this.insetOff ? this.renderInsetActions() : this.renderInset(); };
+      // The split view's inset is a canvas sized to its column; repaint it when that width changes.
+      if (window.ResizeObserver) new ResizeObserver(() => { if (this.sel && this.splitPair() && this.insetEl.clientWidth !== this.insetW) this.renderInset(); }).observe(this.insetEl);
       header.append(toggle); strip.append(header, this.insetEl, this.insetActs, this.legendEl);
       this.mapEl.append(this.focusEl); mapCol.append(bar, this.bandEl, this.mapEl, strip);
       r.append(this.panel, mapCol, this.tableEl);
@@ -824,6 +826,7 @@
 
     draw(refit) {
       const s = this.s;
+      this.fitColumn();
       Object.values(this.lyr).forEach(l => l.clearLayers());
       if (s.towns.length) L.geoJSON({ type: "FeatureCollection", features: this.data.tracts.filter(f => !s.towns.includes(f.properties.City_Town)) },
         { style: { fillColor: "#b9c0bd", fillOpacity: 0.55, color: "#fff", weight: 0.5 }, interactive: false }).addTo(this.lyr.grey);
@@ -934,6 +937,15 @@
     applyView() {
       ["overlay", "buffers"].forEach(pane => { this.map.getPane(pane).style.opacity = this.peek ? 0 : this.viewAlpha; });
       this.map.getPane("outline").style.opacity = this.peek ? 0 : 1;
+      // The split view's inset is painted, not layered, so the slider and the press-and-hold button repaint it.
+      if (this.splitPair() && !this.insetFrame) this.insetFrame = requestAnimationFrame(() => { this.insetFrame = 0; this.renderInset(); });
+    }
+
+    /** Her pick "B" 2026-12-07: while one city is in the inset, the inset column widens (wide screens) and the main map
+        narrows; Leaflet is told its new size before it fits the map. */
+    fitColumn() {
+      const was = this.mapCol.classList.contains("wide");
+      if (this.mapCol.classList.toggle("wide", !!this.splitPair()) !== was) this.map.invalidateSize();
     }
 
     /** Team pages: { main, inset } while the step 1 checkbox "One city in the main map, the other in the inset" is on. */
@@ -981,10 +993,25 @@
     renderInset() {
       const s = this.s, pair = this.splitPair(), feats = pair ? this.sel.filter(f => f.properties.City_Town === pair.inset) : this.sel;
       this.insetLabel.textContent = pair ? `Inset: ${pair.inset}` : "Census tract colors only";
-      const project = C.fitProjection(turf.bbox(turf.featureCollection(feats)), 214, 170).project;
-      const paths = feats.map(f => { const c = C.classOf(f.properties[valueKey(s.measure)], this.br, s.method);
-        return `<path d="${C.pathFor(f.geometry, project)}" fill="${c < 0 ? "#e5e5e5" : this.pal[c]}" stroke="#fff" stroke-width="0.6" fill-rule="evenodd"/>`; }).join("");
-      this.insetEl.innerHTML = `<svg viewBox="0 0 214 170" width="100%" role="img" aria-label="${esc(s.legend)} by census tract, ${pair ? esc(pair.inset) : "without other layers"}">${paths}${this.insetEdges(project, pair ? this.townEdges.filter(t => t.town === pair.inset) : this.townEdges)}</svg>`;
+      if (pair) {
+        // Her pick "B" 2026-12-07: students compare the two cities, so the inset shows every layer the main map shows.
+        const w = this.insetEl.clientWidth;
+        this.insetW = w;
+        this.insetEl.replaceChildren();
+        if (w && feats.length) {
+          const h = Math.round(w * 0.8), dpr = window.devicePixelRatio || 1;
+          const cv = el("canvas", { width: Math.round(w * dpr), height: Math.round(h * dpr), role: "img", "aria-label": `${s.legend} by census tract, ${pair.inset}, with the main map's layers` });
+          cv.style.height = `${h}px`;
+          const g = cv.getContext("2d"); g.scale(dpr, dpr);
+          this.paintMap(g, [0, 0, w, h], [0, 0, w, h], feats, { colorTown: pair.inset, tractsOnly: this.peek, measure: s.measure, br: this.br, method: s.method, pal: this.pal, outline: !this.peek && this.outlineActive(), lw: C.insetLineScale(w) });
+          this.insetEl.append(cv);
+        }
+      } else {
+        const project = C.fitProjection(turf.bbox(turf.featureCollection(feats)), 214, 170).project;
+        const paths = feats.map(f => { const c = C.classOf(f.properties[valueKey(s.measure)], this.br, s.method);
+          return `<path d="${C.pathFor(f.geometry, project)}" fill="${c < 0 ? "#e5e5e5" : this.pal[c]}" stroke="#fff" stroke-width="0.6" fill-rule="evenodd"/>`; }).join("");
+        this.insetEl.innerHTML = `<svg viewBox="0 0 214 170" width="100%" role="img" aria-label="${esc(s.legend)} by census tract, without other layers">${paths}${this.insetEdges(project, this.townEdges)}</svg>`;
+      }
       this.renderInsetActions();
     }
 
@@ -1169,6 +1196,73 @@
     }
 
     /* ---------------- saved image (drawn on a canvas; the basemap is not included) ---------------- */
+    /** Paint one map frame: other towns grey, the chosen tracts in their classes (grey for any city but colorTown in the
+        split view), the outline measure, the city outlines, then every layer unless tracts only. The saved image's main
+        map and inset and the split view's on-screen inset all use it (her pick "B" 2026-12-07: the inset shows the same
+        layers as the main map). Returns the projection, for the scale bar. */
+    paintMap(g, box, fitBox, frameFeats, { colorTown, co = false, tractsOnly, measure, br, method, pal, outline = false, focusGroup = [], viewAlpha = this.viewAlpha, lw = 1 }) {
+      const s = this.s;
+      const bb = turf.bbox(turf.featureCollection(frameFeats));
+      const projection = C.fitProjection(bb, fitBox[2], fitBox[3]);
+      const P = point => { const [x, y] = projection.project(point); return [fitBox[0] + x, fitBox[1] + y]; };
+      const poly = gm => { const ps = gm.type === "Polygon" ? [gm.coordinates] : gm.type === "MultiPolygon" ? gm.coordinates : []; g.beginPath(); ps.forEach(p => p.forEach(r => r.forEach((pt, i) => { const [a, b] = P(pt); i ? g.lineTo(a, b) : g.moveTo(a, b); }))); };
+      const line = gm => { const ls = gm.type === "LineString" ? [gm.coordinates] : gm.coordinates; g.beginPath(); ls.forEach(l => l.forEach((pt, i) => { const [a, b] = P(pt); i ? g.lineTo(a, b) : g.moveTo(a, b); })); };
+      const view = [bb[0] - 0.05, bb[1] - 0.05, bb[2] + 0.05, bb[3] + 0.05];
+      g.save(); g.beginPath(); g.rect(...box); g.clip(); g.fillStyle = "#f3f4f3"; g.fillRect(...box);
+      this.data.tracts.forEach(f => {
+        if (s.towns.includes(f.properties.City_Town)) return;
+        const t = f.bbox || (f.bbox = turf.bbox(f)); if (t[0] > view[2] || t[2] < view[0] || t[1] > view[3] || t[3] < view[1]) return;
+        poly(f.geometry); g.fillStyle = "#e3e6e5"; g.fill("evenodd"); g.strokeStyle = "#fff"; g.lineWidth = 0.8 * lw; g.stroke();
+      });
+      this.sel.forEach(f => {
+        const c = co ? -1 : C.classOf(f.properties[valueKey(measure)], br, method);
+        const grey = colorTown && f.properties.City_Town !== colorTown;
+        poly(f.geometry); g.fillStyle = co ? "#ffffff" : grey ? "#d9dcdb" : c < 0 ? "#e5e5e5" : pal[c]; g.fill("evenodd");
+        g.strokeStyle = co ? "#4b5552" : "#fff"; g.lineWidth = (co ? 1.2 : 1) * lw; g.stroke();
+      });
+      if (outline) this.outlineTracts().forEach(({ f, k }) => {
+        g.save(); poly(f.geometry); g.clip("evenodd"); poly(f.geometry);
+        g.strokeStyle = this.olPal[k]; g.lineWidth = 8 * lw; g.stroke(); g.restore();
+      });
+      // City outlines (team pages, her ask 2026-12-07) stay in every image mode and are not dimmed by the opacity slider.
+      g.lineJoin = "round";
+      this.townEdges.forEach(t => { poly(t.geometry); g.strokeStyle = "#fff"; g.lineWidth = 6 * lw; g.stroke(); });
+      this.townEdges.forEach(t => { poly(t.geometry); g.strokeStyle = t.color; g.lineWidth = 3 * lw; g.stroke(); });
+      if (!tractsOnly) {
+        g.globalAlpha = viewAlpha;
+        if (this.team) this.pair.filter(b => b.union).forEach(b => { poly(b.union.geometry); g.globalAlpha = BUF_TINT * viewAlpha; g.fillStyle = b.color; g.fill("evenodd"); g.globalAlpha = viewAlpha; });
+        if (this.team && this.overlap) { poly(this.overlap.geometry); g.fillStyle = overlapPattern(g); g.fill("evenodd"); }
+        if (this.team) {
+          g.lineJoin = "round";
+          this.pair.filter(b => b.union).forEach(b => { poly(b.union.geometry); g.strokeStyle = "#fff"; g.lineWidth = 5 * lw; g.stroke(); });
+          this.pair.filter(b => b.union).forEach(b => { poly(b.union.geometry); g.strokeStyle = b.color; g.lineWidth = 2.4 * lw; g.stroke(); });
+        }
+        this.offParks.forEach(f => { poly(f.geometry); g.fillStyle = "rgba(213,218,215,.9)"; g.fill(); });
+        const sq = (gm, fill) => { const [a, b] = P(gm.coordinates); g.fillStyle = fill; g.fillRect(a - 5, b - 5, 10, 10); g.strokeStyle = "#fff"; g.lineWidth = 1.2 * lw; g.strokeRect(a - 5, b - 5, 10, 10); };
+        if (this.team) {
+          this.parks.forEach(f => { poly(f.geometry); g.fillStyle = "rgba(124,184,127,.75)"; g.fill("evenodd"); });
+          this.townLines.forEach(gm => { poly(gm); g.setLineDash([4, 3]); g.strokeStyle = "#1d2522"; g.lineWidth = 1.2 * lw; g.stroke(); g.setLineDash([]); });
+          this.routes.forEach(f => { line(f.geometry); g.strokeStyle = "#2b2b2b"; g.lineWidth = 3 * lw; g.stroke(); });
+          this.offCenters.forEach(f => sq(f.geometry, "#8a948f"));
+          this.centers.forEach(f => sq(f.geometry, CHC_COLOR));
+          this.places.forEach(f => {
+            const [a, b] = P(f.geometry.coordinates), colors = C.placeTypes(f, s.show).map(type => STORE_COLORS[type]);
+            g.beginPath(); g.arc(a, b, 7.6, 0, 2 * Math.PI); g.fillStyle = "#fff"; g.fill();
+            colors.forEach((color, i) => { g.beginPath(); g.moveTo(a, b); g.arc(a, b, 6, -Math.PI / 2 + i * 2 * Math.PI / colors.length, -Math.PI / 2 + (i + 1) * 2 * Math.PI / colors.length); g.closePath(); g.fillStyle = color; g.fill(); });
+            g.beginPath(); g.arc(a, b, 6, 0, 2 * Math.PI); g.strokeStyle = "#1d2522"; g.lineWidth = 1 * lw; g.stroke();
+          });
+        } else {
+          this.offCenters.forEach(f => sq(f.geometry, "#8a948f"));
+          this.cond.forEach(f => { if (f.geometry.type === "Point") sq(f.geometry, CHC_COLOR); else if (f.geometry.type.includes("Line")) { line(f.geometry); g.strokeStyle = "#2b2b2b"; g.lineWidth = 3 * lw; g.stroke(); } else { poly(f.geometry); g.fillStyle = "rgba(124,184,127,.75)"; g.fill(); } });
+          this.bufs.forEach(b => { poly(b.geometry); g.strokeStyle = s.bufColor; g.lineWidth = 1.6 * lw; g.globalAlpha = viewAlpha * (this.focusRings ? 0.25 : 1); g.stroke(); g.globalAlpha = viewAlpha; });
+        }
+      }
+      focusGroup.forEach((f, i) => { poly(f.geometry); g.fillStyle = FOCUS_COLS[i] + "59"; g.fill(); g.strokeStyle = FOCUS_COLS[i]; g.lineWidth = 3 * lw; g.stroke();
+        poly(this.focusRings[i].geometry); g.setLineDash(i % 3 === 0 ? [] : i % 3 === 1 ? [10, 6] : [3, 5]); g.stroke(); g.setLineDash([]); });
+      g.restore(); g.globalAlpha = 1;
+      return projection;
+    }
+
     renderImage() {
       // A team's research question (her pick 2026-11-19) prints under the title; the map moves down to make room.
       const s = this.s, rq = String(s.rq || "").trim(), rqText = rq ? `Research question: ${rq}` : "";
@@ -1178,10 +1272,11 @@
       const mode = this.imageMode(), co = mode === "cond", tractsOnly = mode === "tracts";
       const outline = mode === "all" && this.outlineActive() ? this.outlineLegendRows() : null;
       const pair = this.splitPair(), insetTracts = pair ? this.sel.filter(f => f.properties.City_Town === pair.inset) : this.sel;
-      const insetEdges = pair ? this.townEdges.filter(t => t.town === pair.inset) : this.townEdges;
       const insetOff = this.insetOff || co || (tractsOnly && !pair);
       const focusGroup = tractsOnly ? [] : this.focusGroup;
-      const insetHeight = insetOff ? 0 : 252;
+      // Her pick "C" 2026-12-07: the split view's inset is bigger, so its layers stay readable; the image widens to fit it.
+      const [iw, ih] = pair ? [430, 320] : [290, 210];
+      const insetHeight = insetOff ? 0 : ih + 42;
       const font = (w, px) => `${w} ${px}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
       const scratch = document.createElement("canvas").getContext("2d"), legendTop = 100 + dy;
       const wrappedHeight = (text, width, weight, size, lineHeight) => Math.max(0, lines(scratch, text, width, font(weight, size)).length - 1) * lineHeight;
@@ -1220,76 +1315,16 @@
       const tractSources = co ? [C.condOnlySource()] : [TERM[measure] && TERM[measure].src, outline && TERM[s.olMeasure]?.src, src.tracts && src.tracts.source];
       const srcText = C.sourceLine([...tractSources, ...sourceValues]);
       const sourceHeight = wrappedHeight(srcText, 1050, "", 13, 18);
-      const W = 1100, H = this.team || tractsOnly ? Math.max(760 + dy, legendTop + legendHeight + 80) + sourceHeight : insetOff && !outline ? 760 + dy : Math.max(760 + dy, legendTop + legendHeight + 80), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const W = pair && !insetOff ? 1240 : 1100, H = this.team || tractsOnly ? Math.max(760 + dy, legendTop + legendHeight + 80) + sourceHeight : insetOff && !outline ? 760 + dy : Math.max(760 + dy, legendTop + legendHeight + 80), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d");
       g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
       const box = [24, 74 + dy, 740, 600], fitBox = [box[0], box[1], box[2], box[3] - 104]; // tracts stop above the north arrow and scale
       const mainTracts = pair ? this.sel.filter(f => f.properties.City_Town === pair.main) : this.sel;
       const frameFeats = tractsOnly ? mainTracts : this.focusRings || mainTracts;
-      const bb = turf.bbox(turf.featureCollection(frameFeats));
-      const projection = C.fitProjection(bb, fitBox[2], fitBox[3]), sc = projection.sc;
-      const P = point => { const [x, y] = projection.project(point); return [fitBox[0] + x, fitBox[1] + y]; };
-      const poly = gm => { const ps = gm.type === "Polygon" ? [gm.coordinates] : gm.type === "MultiPolygon" ? gm.coordinates : []; g.beginPath(); ps.forEach(p => p.forEach(r => r.forEach((pt, i) => { const [a, b] = P(pt); i ? g.lineTo(a, b) : g.moveTo(a, b); }))); };
-      const line = gm => { const ls = gm.type === "LineString" ? [gm.coordinates] : gm.coordinates; g.beginPath(); ls.forEach(l => l.forEach((pt, i) => { const [a, b] = P(pt); i ? g.lineTo(a, b) : g.moveTo(a, b); })); };
-      const view = [bb[0] - 0.05, bb[1] - 0.05, bb[2] + 0.05, bb[3] + 0.05];
-      g.save(); g.beginPath(); g.rect(...box); g.clip(); g.fillStyle = "#f3f4f3"; g.fillRect(...box);
-      this.data.tracts.forEach(f => {
-        if (s.towns.includes(f.properties.City_Town)) return;
-        const t = f.bbox || (f.bbox = turf.bbox(f)); if (t[0] > view[2] || t[2] < view[0] || t[1] > view[3] || t[3] < view[1]) return;
-        poly(f.geometry); g.fillStyle = "#e3e6e5"; g.fill("evenodd"); g.strokeStyle = "#fff"; g.lineWidth = 0.8; g.stroke();
-      });
-      this.sel.forEach(f => {
-        const c = co ? -1 : C.classOf(f.properties[valueKey(measure)], br, method);
-        const grey = pair && f.properties.City_Town !== pair.main;
-        poly(f.geometry); g.fillStyle = co ? "#ffffff" : grey ? "#d9dcdb" : c < 0 ? "#e5e5e5" : pal[c]; g.fill("evenodd");
-        g.strokeStyle = co ? "#4b5552" : "#fff"; g.lineWidth = co ? 1.2 : 1; g.stroke();
-      });
-      if (outline) this.outlineTracts().forEach(({ f, k }) => {
-        g.save(); poly(f.geometry); g.clip("evenodd"); poly(f.geometry);
-        g.strokeStyle = this.olPal[k]; g.lineWidth = 8; g.stroke(); g.restore();
-      });
-      // City outlines (team pages, her ask 2026-12-07) stay in every image mode and are not dimmed by the opacity slider.
-      g.lineJoin = "round";
-      this.townEdges.forEach(t => { poly(t.geometry); g.strokeStyle = "#fff"; g.lineWidth = 6; g.stroke(); });
-      this.townEdges.forEach(t => { poly(t.geometry); g.strokeStyle = t.color; g.lineWidth = 3; g.stroke(); });
-      let pattern;
-      if (!tractsOnly) {
-        g.globalAlpha = this.viewAlpha;
-        if (this.team) {
-          const tile = document.createElement("canvas"); tile.width = tile.height = 7;
-          const tg = tile.getContext("2d"); tg.fillStyle = "rgba(255,255,255,.45)"; tg.fillRect(0, 0, 7, 7); tg.fillStyle = "#4a148c"; tg.fillRect(0, 0, 2, 7);
-          pattern = g.createPattern(tile, "repeat"); pattern.setTransform(new DOMMatrix().rotate(45));
-        }
-        if (this.team) this.pair.filter(b => b.union).forEach(b => { poly(b.union.geometry); g.globalAlpha = BUF_TINT; g.fillStyle = b.color; g.fill("evenodd"); g.globalAlpha = 1; });
-        if (this.team && this.overlap) { poly(this.overlap.geometry); g.fillStyle = pattern; g.fill("evenodd"); }
-        if (this.team) {
-          g.lineJoin = "round";
-          this.pair.filter(b => b.union).forEach(b => { poly(b.union.geometry); g.strokeStyle = "#fff"; g.lineWidth = 5; g.stroke(); });
-          this.pair.filter(b => b.union).forEach(b => { poly(b.union.geometry); g.strokeStyle = b.color; g.lineWidth = 2.4; g.stroke(); });
-        }
-        this.offParks.forEach(f => { poly(f.geometry); g.fillStyle = "rgba(213,218,215,.9)"; g.fill(); });
-        const sq = (gm, fill) => { const [a, b] = P(gm.coordinates); g.fillStyle = fill; g.fillRect(a - 5, b - 5, 10, 10); g.strokeStyle = "#fff"; g.lineWidth = 1.2; g.strokeRect(a - 5, b - 5, 10, 10); };
-        if (this.team) {
-          this.parks.forEach(f => { poly(f.geometry); g.fillStyle = "rgba(124,184,127,.75)"; g.fill("evenodd"); });
-          this.townLines.forEach(gm => { poly(gm); g.setLineDash([4, 3]); g.strokeStyle = "#1d2522"; g.lineWidth = 1.2; g.stroke(); g.setLineDash([]); });
-          this.routes.forEach(f => { line(f.geometry); g.strokeStyle = "#2b2b2b"; g.lineWidth = 3; g.stroke(); });
-          this.offCenters.forEach(f => sq(f.geometry, "#8a948f"));
-          this.centers.forEach(f => sq(f.geometry, CHC_COLOR));
-          this.places.forEach(f => {
-            const [a, b] = P(f.geometry.coordinates), colors = C.placeTypes(f, s.show).map(type => STORE_COLORS[type]);
-            g.beginPath(); g.arc(a, b, 7.6, 0, 2 * Math.PI); g.fillStyle = "#fff"; g.fill();
-            colors.forEach((color, i) => { g.beginPath(); g.moveTo(a, b); g.arc(a, b, 6, -Math.PI / 2 + i * 2 * Math.PI / colors.length, -Math.PI / 2 + (i + 1) * 2 * Math.PI / colors.length); g.closePath(); g.fillStyle = color; g.fill(); });
-            g.beginPath(); g.arc(a, b, 6, 0, 2 * Math.PI); g.strokeStyle = "#1d2522"; g.lineWidth = 1; g.stroke();
-          });
-        } else {
-          this.offCenters.forEach(f => sq(f.geometry, "#8a948f"));
-          this.cond.forEach(f => { if (f.geometry.type === "Point") sq(f.geometry, CHC_COLOR); else if (f.geometry.type.includes("Line")) { line(f.geometry); g.strokeStyle = "#2b2b2b"; g.lineWidth = 3; g.stroke(); } else { poly(f.geometry); g.fillStyle = "rgba(124,184,127,.75)"; g.fill(); } });
-          this.bufs.forEach(b => { poly(b.geometry); g.strokeStyle = s.bufColor; g.lineWidth = 1.6; g.globalAlpha = this.viewAlpha * (this.focusRings ? 0.25 : 1); g.stroke(); g.globalAlpha = this.viewAlpha; });
-        }
-      }
-      focusGroup.forEach((f, i) => { poly(f.geometry); g.fillStyle = FOCUS_COLS[i] + "59"; g.fill(); g.strokeStyle = FOCUS_COLS[i]; g.lineWidth = 3; g.stroke();
-        poly(this.focusRings[i].geometry); g.setLineDash(i % 3 === 0 ? [] : i % 3 === 1 ? [10, 6] : [3, 5]); g.stroke(); g.setLineDash([]); });
-      g.restore(); g.globalAlpha = 1; g.strokeStyle = "#b8bfbc"; g.lineWidth = 1; g.strokeRect(...box);
+      const look = { co, tractsOnly, measure, br, method, pal, outline: !!outline };
+      const sc = this.paintMap(g, box, fitBox, frameFeats, { colorTown: pair && pair.main, ...look, focusGroup }).sc;
+      const pattern = this.team ? overlapPattern(g) : null;
+      g.globalAlpha = 1; g.strokeStyle = "#b8bfbc"; g.lineWidth = 1; g.strokeRect(...box);
       // title
       g.fillStyle = "#1d2522"; g.font = font("bold", 24); wrap(g, this.imageTitle(), 24, 44, 1050, 28);
       if (rqLines.length) { g.font = font("italic", 17); g.fillStyle = "#12302d"; rqLines.forEach((ln, i) => g.fillText(ln, 24, 70 + i * 22)); }
@@ -1297,15 +1332,22 @@
       let x = 790, y = 100 + dy;
       if (!insetOff) {
         g.fillStyle = "#1d2522"; g.font = font("bold", 13); g.fillText(pair ? `Inset: ${pair.inset}` : "Census tract colors only", x, y);
-        const top = y + 10, project = C.fitProjection(turf.bbox(turf.featureCollection(insetTracts)), 290, 210).project;
-        g.fillStyle = "#eef0ef"; g.fillRect(x, top, 290, 210);
-        insetTracts.forEach(f => { const c = C.classOf(f.properties[valueKey(measure)], br, method);
-          const path = new Path2D(C.pathFor(f.geometry, point => { const [a, b] = project(point); return [x + a, top + b]; }));
-          g.fillStyle = c < 0 ? "#e5e5e5" : pal[c]; g.fill(path, "evenodd"); g.strokeStyle = "#fff"; g.lineWidth = 0.6; g.stroke(path); });
-        const edgePaths = insetEdges.map(t => [t, new Path2D(C.pathFor(t.geometry, point => { const [a, b] = project(point); return [x + a, top + b]; }))]);
-        g.lineJoin = "round";
-        edgePaths.forEach(([, path]) => { g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke(path); });
-        edgePaths.forEach(([t, path]) => { g.strokeStyle = t.color; g.lineWidth = 1.6; g.stroke(path); });
+        const top = y + 10;
+        if (pair) {
+          // The saved image matches the screen: the split view's inset carries the main map's layers.
+          this.paintMap(g, [x, top, iw, ih], [x, top, iw, ih], insetTracts, { colorTown: pair.inset, ...look, lw: C.insetLineScale(iw) });
+          g.strokeStyle = "#b8bfbc"; g.lineWidth = 1; g.strokeRect(x, top, iw, ih);
+        } else {
+          const project = C.fitProjection(turf.bbox(turf.featureCollection(insetTracts)), 290, 210).project;
+          g.fillStyle = "#eef0ef"; g.fillRect(x, top, 290, 210);
+          insetTracts.forEach(f => { const c = C.classOf(f.properties[valueKey(measure)], br, method);
+            const path = new Path2D(C.pathFor(f.geometry, point => { const [a, b] = project(point); return [x + a, top + b]; }));
+            g.fillStyle = c < 0 ? "#e5e5e5" : pal[c]; g.fill(path, "evenodd"); g.strokeStyle = "#fff"; g.lineWidth = 0.6; g.stroke(path); });
+          const edgePaths = this.townEdges.map(t => [t, new Path2D(C.pathFor(t.geometry, point => { const [a, b] = project(point); return [x + a, top + b]; }))]);
+          g.lineJoin = "round";
+          edgePaths.forEach(([, path]) => { g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke(path); });
+          edgePaths.forEach(([t, path]) => { g.strokeStyle = t.color; g.lineWidth = 1.6; g.stroke(path); });
+        }
         y += insetHeight;
       }
       if (co) {
@@ -1378,6 +1420,14 @@
   function lines(g, text, w, f) { g.font = f; const out = []; let line = ""; for (const word of String(text).split(" ")) { const t = line ? line + " " + word : word; if (g.measureText(t).width > w && line) { out.push(line); line = word; } else line = t; } if (line) out.push(line); return out; }
 
   function wrap(g, text, x, y, w, lh) { let line = ""; for (const word of String(text).split(" ")) { const t = line ? line + " " + word : word; if (g.measureText(t).width > w && line) { g.fillText(line, x, y); y += lh; line = word; } else line = t; } g.fillText(line, x, y); return y; }
+
+  /** The hatch for "Inside both buffers" (team pages). */
+  function overlapPattern(g) {
+    const tile = document.createElement("canvas"); tile.width = tile.height = 7;
+    const tg = tile.getContext("2d"); tg.fillStyle = "rgba(255,255,255,.45)"; tg.fillRect(0, 0, 7, 7); tg.fillStyle = "#4a148c"; tg.fillRect(0, 0, 2, 7);
+    const pattern = g.createPattern(tile, "repeat"); pattern.setTransform(new DOMMatrix().rotate(45));
+    return pattern;
+  }
 
   function drawNorthScale(g, box, sc, font) {
     // solid north arrow + two-part scale bar, on the map below the tracts

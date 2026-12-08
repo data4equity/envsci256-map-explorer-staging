@@ -30,6 +30,10 @@
     return { main, inset };
   }
 
+  /** Line-width scale for a map frame `width` px wide: the 740 px saved-image map keeps its lines, smaller insets get
+      thinner ones (her pick "C" 2026-12-07: busy layers in a small inset hid the tract colors). */
+  function insetLineScale(width) { return Math.min(1, Math.round((0.25 + width / 1000) * 100) / 100); }
+
   /** Team pages (her ask 2026-12-07): the towns matching what a student typed, so no one scrolls a 312-town list.
       Names that start with the letters come first, then names that contain them, each in the given order. */
   function matchTowns(names, typed, limit = 8) {
@@ -450,7 +454,7 @@
     return "Sources: " + [...new Set(normalized)].join("; ") + ".";
   }
 
-  const api = { splitPair, matchTowns, shareImageFrom, condOnlyTitle, condOnlySource, sourceLine, selectAllState, bufferMilesFor, routeTowns, townsPhrase, teamGroupShown, normalizeTeamLayers, TEAM_BUF_ORDER, BUF_PAIR_COLORS, STORE_TYPES, bufferPairColors, toggleBuffer, migrateTeamState, clipToTowns, mergedBuffer, polygonPieces, overlapOf, landShare, sharePercent, shareCell, tractShares, greenShare, cityGreen, estimateInside, slicePaths, listNames, storePlacesFor, placeTypes, fitProjection, pathFor, STEP_KEYS, resetStep, NO_CONDITION, RAMPS, METHODS, rampColors, outlineShades, outlineNote, outlineCaption, breaks, classOf, paddedBbox, townsInBbox, filterRoutes, clipToBbox,
+  const api = { splitPair, matchTowns, insetLineScale, shareImageFrom, condOnlyTitle, condOnlySource, sourceLine, selectAllState, bufferMilesFor, routeTowns, townsPhrase, teamGroupShown, normalizeTeamLayers, TEAM_BUF_ORDER, BUF_PAIR_COLORS, STORE_TYPES, bufferPairColors, toggleBuffer, migrateTeamState, clipToTowns, mergedBuffer, polygonPieces, overlapOf, landShare, sharePercent, shareCell, tractShares, greenShare, cityGreen, estimateInside, slicePaths, listNames, storePlacesFor, placeTypes, fitProjection, pathFor, STEP_KEYS, resetStep, NO_CONDITION, RAMPS, METHODS, rampColors, outlineShades, outlineNote, outlineCaption, breaks, classOf, paddedBbox, townsInBbox, filterRoutes, clipToBbox,
     pointsInBbox, pointsInTracts, nearestEdge, storeRows, filterOpenSpace, bufferEach, touchedTracts, countByTown, touchingGroup, acsRange, encodeState, decodeState };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ExplorerCore = api;

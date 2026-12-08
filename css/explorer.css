@@ -57,6 +57,9 @@ main.wrap { padding-block: 16px 40px; display: grid; gap: 14px; }
 .xstrip .inhead { display: flex; align-items: center; gap: 4px; }
 .xstrip .inbox { background: #eef0ef; border: 1px solid var(--line); border-radius: 6px; }
 .xstrip .inbox svg { display: block; }
+.xstrip .inbox canvas { display: block; width: 100%; border-radius: 6px; }
+/* Her pick "B" 2026-12-07: a wider inset while one city is in it, so its layers can be read beside the main map. */
+@media (min-width: 901px) { .xmapcol.wide { grid-template-columns: minmax(0, 1fr) 380px; } }
 .xstrip .il { font: 600 .68rem var(--mono); text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
 .xmap { height: var(--map-h); position: relative; background: #eef0ef; }
 .xtable { min-width: 0; grid-column: 1 / -1; border-top: 1px solid var(--line); font-size: .82rem; }
